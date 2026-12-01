@@ -1,0 +1,55 @@
+{
+  "name": "@starter/source",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "npx nx run-many -t start --outputStyle=dynamic-legacy --skip-nx-cache",
+    "build": "npx nx run-many -t build",
+    "build:shared": "npx nx build shared --skip-nx-cache 2>&1",
+    "lint": "npx nx run-many -t lint",
+    "lint:fix": "npx nx run-many -t lint-fix",
+    "typecheck": "npx nx run-many -t typecheck",
+    "test": "npx nx run-many -t test",
+    "e2e": "npx nx run-many -t e2e --parallel=1",
+    "e2e:api": "npx nx e2e api",
+    "e2e:frontend": "npx nx e2e frontend",
+    "introspect": "npx nx run-many -t introspect --parallel=1",
+    "changelog": "node scripts/changelog.mjs",
+    "deploy": "node scripts/deploy-lambdas.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run e2e:api && node scripts/changelog.mjs check",
+    "rename": "node tools/setup/rename.mjs",
+    "infra": "docker compose up -d || docker-compose up -d",
+    "infra:down": "docker compose down || docker-compose down"
+  },
+  "engines": {
+    "node": ">=24",
+    "npm": ">=11"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@gapi/gcli": "^1.8.287",
+    "@nx/js": "22.7.0",
+    "@playwright/test": "1.60.0",
+    "@swc-node/register": "1.11.1",
+    "@swc/core": "1.15.8",
+    "@swc/helpers": "0.5.18",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.6.0",
+    "@typescript-eslint/eslint-plugin": "^8.56.0",
+    "@typescript-eslint/parser": "^8.56.0",
+    "eslint": "^9.39.2",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.5",
+    "eslint-plugin-simple-import-sort": "^12.1.1",
+    "jest": "^30.2.0",
+    "nx": "22.7.0",
+    "prettier": "^3.8.1",
+    "ts-jest": "^29.4.6",
+    "tslib": "^2.3.0",
+    "typescript": "~5.9.2"
+  }
+}

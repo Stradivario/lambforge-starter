@@ -1,0 +1,55 @@
+# =============================================================================
+# The web app - a static lambda (nginx serves dist/ with precompressed
+# gzip/brotli and cache headers). Nothing is built on the platform:
+# `npm run build` here first, then deploy (`npm run deploy -- frontend` at the
+# repo root does both and passes the gateway URL to the build as GRAPH_URL).
+#
+# Give users the SITE url that gcli prints (`Site:`),
+# https://<projectId>-web.lambforge.com - the app is served at the host root
+# there, so absolute asset paths and deep links work.
+# Google sign-in: add that host to the Firebase project's authorized domains.
+# =============================================================================
+function:
+  name: web
+  route: web
+  env: static-hosting
+  script: build.sh
+  network: ['public']
+  method: ['GET']
+  uploadAsZip: true
+  # Cloudflare edge caching for everything under this route.
+  cache: true
+  static:
+    root: dist
+    index: index.html
+    # Client-side routing: unmatched paths serve index.html.
+    spa: true
+    # Parcel puts content-hashed files next to index.html, not under /assets/:
+    # keep index.html fresh and let the hashed names change with each build.
+    indexCacheControl: 'public, max-age=60, stale-while-revalidate=86400'
+    headers:
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: strict-origin-when-cross-origin
+      # Google sign-in opens a popup that must talk back to this page.
+      Cross-Origin-Opener-Policy: same-origin-allow-popups
+  scaleOptions:
+    executorType: newdeploy
+    # Behind the CDN 0 is viable (a miss wakes a pod in 1-2 s); 1 = always warm.
+    minScale: 1
+    maxScale: 3
+    targetCpu: 90
+    minCpu: 10
+    maxCpu: 200
+    minMemory: 32
+    maxMemory: 128
+
+environment:
+  name: static-hosting
+  image: rxdi/fission-nodejs-static:0.0.3
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL

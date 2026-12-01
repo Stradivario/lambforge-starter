@@ -1,0 +1,61 @@
+# =============================================================================
+# The federation gateway - the ONLY public entry point of the API.
+#
+# It holds no business code: the runtime (Apollo gateway) composes the schema
+# of the subgraphs below and, on every request, calls the auth function in
+# src/index.ts. Every key that function returns is forwarded to every subgraph
+# as a request header (`user`, `authorization`).
+#
+# Create order: the subgraphs first (at least one running GraphQL lambda must
+# exist), then the gateway. Same cluster for all of them.
+# =============================================================================
+function:
+  name: gateway
+  route: gateway
+  file: ./src/index.ts
+  script: ./build.sh
+  package: ./package.json
+  params: []
+  configs: []
+  # Secret `environment` (FIREBASE_PROJECT_ID). The federation runtime has no
+  # envSecrets: src/index.ts reads it with context.getSecret('environment').
+  secrets: ['environment']
+  env: nodejs-graphql-federation
+  network: ['public']
+  method: ['GET', 'POST', 'OPTIONS']
+  federation: true
+  # Lambda ROUTES (not package names) of the subgraphs to compose. A new
+  # subgraph: deploy it, add its route here, redeploy the gateway only.
+  subgraphs: ['api']
+  uploadAsZip: true
+  scaleOptions:
+    minCpu: 30
+    maxCpu: 500
+    minMemory: 128
+    maxMemory: 256
+    minScale: 1
+    maxScale: 3
+    targetCpu: 80
+    executorType: newdeploy
+    idleTimeout: 120
+    concurrency: 500
+    functionTimeout: 60
+    specializationTimeout: 120
+
+environment:
+  name: nodejs-graphql-federation
+  image: rxdi/fission-nodejs-graphql-federation:0.0.5
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL
+
+options:
+  bundler:
+    outfile: 'index.js'
+    bundle: true
+    minify: false
+    target: node24

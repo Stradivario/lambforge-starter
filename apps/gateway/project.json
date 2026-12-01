@@ -1,0 +1,37 @@
+{
+  "name": "gateway",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/gateway/src",
+  "tags": ["type:lambda", "kind:federation-gateway"],
+  "targets": {
+    "build": {
+      "command": "npx @gapi/gcli build",
+      "options": { "cwd": "{projectRoot}" },
+      "outputs": ["{projectRoot}/index.js"],
+      "cache": true
+    },
+    "lint": {
+      "command": "npx eslint ./src",
+      "options": { "cwd": "{projectRoot}" }
+    },
+    "lint-fix": {
+      "command": "npx eslint ./src --fix",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": false
+    },
+    "typecheck": {
+      "command": "npx tsc -p tsconfig.json --noEmit",
+      "options": { "cwd": "{projectRoot}" },
+      "cache": true
+    },
+    "test": {
+      "command": "npx jest",
+      "options": { "cwd": "{projectRoot}" }
+    },
+    "deploy": {
+      "command": "npm run deploy",
+      "options": { "cwd": "{projectRoot}" }
+    }
+  }
+}

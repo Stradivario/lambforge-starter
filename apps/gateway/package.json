@@ -1,0 +1,20 @@
+{
+  "name": "@starter/gateway",
+  "version": "0.0.1",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "build": "npx @gapi/gcli build",
+    "lint": "npx eslint ./src",
+    "lint-fix": "npx eslint ./src --fix",
+    "typecheck": "npx tsc -p tsconfig.json --noEmit",
+    "test": "npx jest",
+    "create": "npm run build && npx @gapi/gcli lambda:create",
+    "deploy": "npm run build && npx @gapi/gcli lambda:update"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "jose": "^5.10.0",
+    "rxjs": "^7.8.1"
+  }
+}

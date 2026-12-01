@@ -1,0 +1,10 @@
+config:
+  schematics:
+    name: '@rxdi/schematics'
+    dryRun: false
+
+  schema:
+    introspectionEndpoint: http://localhost:9000/graphql
+    # NonNull output fields stay required in the generated types (gapi >= 1.8.259)
+    strictNullability: true
+    introspectionOutputFolder: ./src/app/@introspection

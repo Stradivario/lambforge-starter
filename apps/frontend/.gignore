@@ -1,0 +1,14 @@
+# Only dist/ (+ lambforge.yaml, build.sh) is uploaded: the site is built on
+# the machine that deploys, never on the platform.
+node_modules/**
+src/**
+e2e/**
+types/**
+.parcel-cache/**
+test-results/**
+playwright-report/**
+*.ts
+*.cjs
+*.mjs
+*.json
+*.yml

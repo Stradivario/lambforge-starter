@@ -1,0 +1,25 @@
+# What the local stack talks to. `npm run infra` starts it, `npm run
+# infra:down` stops it. Already running these yourself? Then skip this file -
+# the API only needs something on the ports.
+services:
+  # Pub/sub between API processes (PUBSUB=nats, the default).
+  nats:
+    image: nats:2
+    command: ['-m', '8222']
+    ports:
+      - '4222:4222'
+      - '8222:8222' # monitoring: http://localhost:8222
+    restart: unless-stopped
+
+  # Only with PERSISTENCE=mongo (development defaults to memory).
+  mongo:
+    image: mongo:7
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+    profiles: ['mongo']
+
+volumes:
+  mongo-data:

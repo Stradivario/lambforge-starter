@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "production": [
+      "default",
+      "!{projectRoot}/**/*.spec.ts",
+      "!{projectRoot}/e2e/**/*",
+      "!{projectRoot}/jest.config.cjs"
+    ],
+    "sharedGlobals": [
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/tools/eslint/**/*",
+      "{workspaceRoot}/tools/jest/**/*"
+    ]
+  },
+  "plugins": [
+    {
+      "plugin": "@nx/js/typescript",
+      "options": {
+        "typecheck": {
+          "targetName": "typecheck"
+        },
+        "build": {
+          "targetName": "build",
+          "configName": "tsconfig.lib.json",
+          "buildDepsName": "build-deps",
+          "watchDepsName": "watch-deps"
+        }
+      }
+    }
+  ],
+  "targetDefaults": {
+    "build": { "dependsOn": ["^build"], "inputs": ["production", "^production"] },
+    "test": { "dependsOn": ["^build"], "inputs": ["default", "^default"], "cache": true },
+    "lint": { "dependsOn": ["^build"], "inputs": ["default", "^default"], "cache": true },
+    "typecheck": { "dependsOn": ["^build"], "inputs": ["default", "^default"], "cache": true },
+    "start": { "dependsOn": ["^build"], "cache": false },
+    "e2e": { "cache": false },
+    "introspect": { "cache": false },
+    "deploy": { "cache": false }
+  },
+  "sync": { "applyChanges": true },
+  "analytics": false
+}

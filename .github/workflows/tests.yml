@@ -1,0 +1,38 @@
+name: Tests
+
+# Lint, type check, unit specs, the API e2e suite (against the built bundle)
+# and the browser e2e suite (mocked GraphQL) on every push.
+on: [push]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[ci-tests-skip]')"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit specs
+        run: npm test
+      - name: API e2e
+        run: npm run e2e:api
+      - name: Changelog fragments
+        run: node scripts/changelog.mjs check
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser e2e
+        run: npm run e2e:frontend
+      - name: Traces of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: apps/frontend/test-results

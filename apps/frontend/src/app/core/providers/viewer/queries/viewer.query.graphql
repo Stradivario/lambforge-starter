@@ -1,0 +1,9 @@
+query Viewer {
+  viewer {
+    id
+    role
+    email
+    name
+    picture
+  }
+}

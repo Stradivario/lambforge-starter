@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "module": "es2015",
+    "target": "es6",
+    "useDefineForClassFields": false,
+    "declaration": false,
+    "moduleResolution": "bundler",
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "removeComments": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "preserveConstEnums": true,
+    "sourceMap": true,
+    "strictNullChecks": false,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitAny": false,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "outDir": "dist",
+    "baseUrl": "./src",
+    "paths": {
+      "@app/*": ["app/*"],
+      "@auth": ["app/auth/index.ts"],
+      "@config": ["config.ts"],
+      "@database": ["app/database/index.ts"],
+      "@notes": ["app/notes/index.ts"]
+    },
+    "lib": ["es2022", "dom", "esnext.asynciterable"],
+    "types": ["node", "jest"]
+  },
+  "include": ["./src/**/*", "./e2e/**/*"],
+  "exclude": ["./node_modules"],
+  "references": [
+    {
+      "path": "../../packages/shared"
+    }
+  ]
+}

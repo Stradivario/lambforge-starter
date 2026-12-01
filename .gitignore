@@ -1,0 +1,58 @@
+# compiled output
+dist
+tmp
+out-tsc
+**/.parcel-cache
+*.tsbuildinfo
+
+# dependencies
+node_modules
+
+# gcli build output / caches (the bundle that ships is built at deploy)
+apps/*/index.js
+apps/*/*.js.map
+.gcache
+*.zip
+
+# IDEs and editors
+/.idea
+.project
+.classpath
+*.launch
+.settings/
+*.sublime-workspace
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# misc
+/coverage
+coverage
+npm-debug.log
+yarn-error.log
+.DS_Store
+Thumbs.db
+
+# Nx
+.nx/cache
+.nx/workspace-data
+.nx/polygraph
+.nx/self-healing
+.cursor/rules/nx-rules.mdc
+.github/instructions/nx.instructions.md
+
+# Claude Code (personal / ephemeral)
+.claude/worktrees
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# Playwright
+test-results
+playwright-report
+
+# Keys / local env files (templates: apps/*/.env.example)
+.env
+*.env
+!*.env.example

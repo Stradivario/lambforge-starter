@@ -1,0 +1,108 @@
+name: Deploy (Lambforge)
+
+# Builds and deploys the lambdas (api, api-subscriptions, gateway, web) with
+# scripts/deploy-lambdas.mjs. Only the lambdas whose code changed are
+# deployed; "Run workflow" deploys the named ones, or all.
+#
+# One-time setup (docs/features/deployment.md):
+#   - repository VARIABLE LAMBFORGE_PROJECT_ID (Settings -> Variables), or
+#     "projectId" in lambforge.project.json
+#   - repository SECRET LAMBFORGE_API_TOKEN: a Lambforge CI/CD token (project
+#     dashboard -> CI/CD) with lambda create / deploy / read and environment
+#     read / write
+# Until both exist the job is skipped, so a fresh clone does not fail.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/**'
+      - 'packages/shared/**'
+      - 'scripts/deploy-lambdas.mjs'
+      - 'lambforge.project.json'
+      - 'package-lock.json'
+      - '.github/workflows/lambforge-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      lambdas:
+        description: 'Lambdas to deploy (space-separated: api api-subscriptions gateway web; empty = all)'
+        required: false
+        default: ''
+
+# One deploy at a time; a newer push waits instead of racing the older one.
+concurrency:
+  group: lambforge-deploy
+  cancel-in-progress: false
+
+env:
+  LAMBFORGE_PROJECT_ID: ${{ vars.LAMBFORGE_PROJECT_ID }}
+  LAMBFORGE_API_URL: https://api.lambforge.com
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    if: "vars.LAMBFORGE_PROJECT_ID != '' && !contains(github.event.head_commit.message, '[ci-skip]')"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+
+      - name: Pick the lambdas to deploy
+        id: pick
+        env:
+          MANUAL: ${{ github.event.inputs.lambdas }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "lambdas=$MANUAL" >> "$GITHUB_OUTPUT"   # empty = all
+            exit 0
+          fi
+          if ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            echo "lambdas=" >> "$GITHUB_OUTPUT"          # unknown base: all
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "$changed"
+          pick=""
+          if echo "$changed" | grep -qE '^(packages/shared/|package-lock.json|lambforge.project.json|scripts/deploy-lambdas.mjs|\.github/workflows/lambforge-deploy.yml)'; then
+            pick=""                                      # shared code: all
+          else
+            echo "$changed" | grep -q '^apps/api/' && pick="$pick api api-subscriptions"
+            echo "$changed" | grep -q '^apps/gateway/' && pick="$pick gateway"
+            echo "$changed" | grep -q '^apps/frontend/' && pick="$pick web"
+          fi
+          echo "lambdas=$pick" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Lambforge
+        env:
+          LAMBFORGE_API_TOKEN: ${{ secrets.LAMBFORGE_API_TOKEN }}
+        run: |
+          if [ -z "$LAMBFORGE_API_TOKEN" ]; then
+            echo "::error::Repository secret LAMBFORGE_API_TOKEN is not set"
+            exit 1
+          fi
+          npx @gapi/gcli login --ci --token "$LAMBFORGE_API_TOKEN" --url "$LAMBFORGE_API_URL"
+          npx @gapi/gcli project:use "$LAMBFORGE_PROJECT_ID"
+          npx @gapi/gcli lambda:list > /dev/null   # fail here if the token is wrong
+
+      - name: Deploy
+        run: node scripts/deploy-lambdas.mjs ${{ steps.pick.outputs.lambdas }}
+
+      - name: Smoke test through the gateway
+        run: |
+          for i in $(seq 1 12); do
+            body=$(curl -s -m 20 -X POST "https://functions.lambforge.com/$LAMBFORGE_PROJECT_ID/gateway" \
+              -H 'content-type: application/json' \
+              -d '{"query":"{ viewer { role } }"}')
+            echo "$body" | grep -q '"GUEST"' && { echo "$body"; exit 0; }
+            sleep 10
+          done
+          echo "Gateway smoke test failed: $body"
+          exit 1

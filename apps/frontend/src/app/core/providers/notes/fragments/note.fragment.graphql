@@ -1,0 +1,6 @@
+fragment NoteFragment on Note {
+  id
+  title
+  body
+  createdAt
+}

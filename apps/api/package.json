@@ -1,0 +1,37 @@
+{
+  "name": "@starter/api",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "npx dotenv -e .env -- npx @gapi/gcli start",
+    "build": "npx @gapi/gcli build && cp dist/main.js index.js",
+    "build:e2e": "API_MODE=api npx @gapi/gcli build --outfile dist/api.js && API_MODE=subscriptions npx @gapi/gcli build --outfile dist/subscriptions.js && API_MODE=local npx @gapi/gcli build --outfile dist/local.js",
+    "lint": "npx eslint ./src ./e2e",
+    "lint-fix": "npx eslint ./src ./e2e --fix",
+    "typecheck": "npx tsc -p tsconfig.json --noEmit",
+    "test": "npx jest",
+    "e2e": "npm run build:e2e && npx jest -c jest.e2e.config.cjs",
+    "introspect": "npx gapi schema introspect --collect-types",
+    "create:api": "API_MODE=api npm run build && API_MODE=api npx @gapi/gcli lambda:create",
+    "create:subscriptions": "API_MODE=subscriptions npm run build && API_MODE=subscriptions npx @gapi/gcli lambda:create",
+    "deploy:api": "API_MODE=api npm run build && API_MODE=api npx @gapi/gcli lambda:update",
+    "deploy:subscriptions": "API_MODE=subscriptions npm run build && API_MODE=subscriptions npx @gapi/gcli lambda:update",
+    "deploy:all": "npm run deploy:api && npm run deploy:subscriptions"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@gapi/ac": "^1.8.261",
+    "@gapi/core": "^1.8.294",
+    "@rxdi/altair": "^0.7.264",
+    "@rxdi/graphql-pubsub": "^0.7.264",
+    "@rxdi/nats": "^0.7.264",
+    "@starter/shared": "*",
+    "jose": "^5.10.0",
+    "mongodb": "^7.1.0",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^11.0.0"
+  }
+}

@@ -1,0 +1,124 @@
+# =============================================================================
+# One source, two lambdas - picked at deploy time by API_MODE (gcli resolves
+# the !switch tags from its own environment).
+#
+#   api              -> api               PRIVATE federation subgraph behind
+#                                         apps/gateway (trusts `user`):
+#                                         queries + mutations
+#   subscriptions    -> api-subscriptions PUBLIC  WebSocket only, route
+#                                         `subscriptions`: every socket
+#                                         proves who it is with its own token
+#   local (default)  -> src/main.ts       what `gcli start` / `gcli build`
+#                                         run for local dev: HTTP + WebSocket
+#                                         in ONE process (verifies the Bearer
+#                                         token itself, trusts no header);
+#                                         deploying it targets the same
+#                                         private `api` lambda
+#
+# The running pod never sees API_MODE: each mode has its own entry file
+# (src/main.api.ts, src/main.subscriptions.ts) that sets its flags
+# (src/modes/<mode>.ts) before the app loads.
+# The two lambdas meet over NATS: `api` publishes, `api-subscriptions`
+# delivers to the sockets it holds (docs/features/subscriptions.md).
+# Deploy: npm run deploy:api | deploy:subscriptions | deploy:all here, or
+# `npm run deploy` at the repo root.
+# =============================================================================
+
+.mode: &mode { var: API_MODE, default: local }
+
+function:
+  name: !switch
+    <<: *mode
+    cases: { local: api, api: api, subscriptions: api-subscriptions }
+  route: !switch
+    <<: *mode
+    cases: { local: api, api: api, subscriptions: subscriptions }
+  file: !switch
+    <<: *mode
+    cases:
+      local: ./src/main.ts
+      api: ./src/main.api.ts
+      subscriptions: ./src/main.subscriptions.ts
+  script: build.sh
+  package: package.json
+  configs: []
+  # Secret `environment` (create it once, values on the dashboard's Secrets
+  # page): MONGO_URI, NATS_SERVER_URI, FIREBASE_PROJECT_ID,
+  # PLATFORM_ADMIN_EMAIL.
+  # `secrets` mounts it; `envSecrets` copies its keys into process.env BEFORE
+  # the bundle loads (app.constants.ts and auth.config.ts read them at import).
+  secrets: ['environment']
+  envSecrets: ['environment']
+  env: nodejs-graphql
+  # api: only the gateway reaches it - that is why the `user` header can be
+  # trusted. subscriptions: browsers connect to it directly.
+  network: !switch
+    <<: *mode
+    cases: { local: ['private'], api: ['private'], subscriptions: ['public'] }
+  # GET = introspection, OPTIONS = CORS preflight. A WebSocket upgrade is an
+  # HTTP GET.
+  method: !switch
+    <<: *mode
+    cases:
+      local: ['GET', 'POST', 'OPTIONS']
+      api: ['GET', 'POST', 'OPTIONS']
+      subscriptions: ['GET']
+  uploadAsZip: true
+  scaleOptions:
+    minCpu: 30
+    maxCpu: 500
+    minMemory: 64
+    maxMemory: 192
+    # 1 = always warm. Raise minScale/maxScale (and add `spread: machines`)
+    # when the app serves real traffic.
+    minScale: 1
+    maxScale: 3
+    targetCpu: 90
+    executorType: newdeploy
+    # WebSockets are long-lived: a longer idle window for the subscriptions pod.
+    idleTimeout: !switch
+      <<: *mode
+      cases: { local: 120, api: 120, subscriptions: 300 }
+    concurrency: 500
+    functionTimeout: 60
+    specializationTimeout: 120
+
+environment:
+  name: nodejs-graphql
+  image: rxdi/fission-nodejs-graphql:0.0.101
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL
+
+options:
+  bundler:
+    watch: ['src']
+    outfile: 'dist/main.js'
+    bundle: true
+    minify: false
+    target: node24
+    # Shipped by the runtime image - a second bundled copy breaks decorators
+    # and DI. Everything else (mongodb, jose, @gapi/ac, @starter/shared) is
+    # bundled into the archive.
+    external:
+      - '@gapi/core'
+      - '@rxdi/core'
+      - '@rxdi/graphql'
+      - '@rxdi/graphql-pubsub'
+      - '@rxdi/graphql-rabbitmq-subscriptions'
+      - '@rxdi/hapi'
+      - '@rxdi/nats'
+      - '@rxdi/rabbitmq-pubsub'
+      - '@hapi/hapi'
+      - '@hapi/boom'
+      - '@hapi/inert'
+      - '@abraham/reflection'
+      - 'graphql'
+      - 'graphql-subscriptions'
+      - 'subscriptions-transport-ws'
+      - 'reflect-metadata'
+      - 'rxjs'

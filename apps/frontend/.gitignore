@@ -1,0 +1,7 @@
+/dist
+.cache
+/node_modules
+/coverage
+.parcel-cache
+test-results
+playwright-report
