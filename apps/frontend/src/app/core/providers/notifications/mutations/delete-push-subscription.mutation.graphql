@@ -1,0 +1,3 @@
+mutation DeletePushSubscription($id: String, $endpoint: String) {
+  deletePushSubscription(id: $id, endpoint: $endpoint)
+}

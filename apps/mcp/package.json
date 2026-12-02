@@ -1,0 +1,11 @@
+{
+  "name": "@starter/mcp",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "build": "echo 'mcp: no code to build - lambforge.yaml is the whole lambda'",
+    "create": "npx @gapi/gcli lambda:create",
+    "deploy": "npx @gapi/gcli lambda:update"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,3 @@
+mutation AdminAnnounce($input: AnnouncementInput!) {
+  adminAnnounce(input: $input)
+}

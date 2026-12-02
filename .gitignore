@@ -56,3 +56,4 @@ playwright-report
 .env
 *.env
 !*.env.example
+apps/frontend/e2e-live/support/.live.json

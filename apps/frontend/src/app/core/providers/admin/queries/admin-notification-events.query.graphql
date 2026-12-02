@@ -1,0 +1,15 @@
+query AdminNotificationEvents($status: String) {
+  adminNotificationEvents(status: $status) {
+    id
+    type
+    recipients
+    status
+    attempts
+    createdAt
+    deliveredAt
+    inbox
+    email
+    push
+    error
+  }
+}

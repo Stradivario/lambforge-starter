@@ -1,0 +1,8 @@
+subscription TodoChanged {
+  todoChanged {
+    deleted
+    todo {
+      ...TodoFragment
+    }
+  }
+}

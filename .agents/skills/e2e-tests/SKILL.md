@@ -1,58 +1,102 @@
 ---
 name: e2e-tests
-description: Write, run and debug the Playwright browser e2e suite in apps/frontend/e2e - a real dev server and browser with GraphQL mocked per test (e2e/support/graphql-mock.ts), desktop + phone projects, data-testid hooks, asserting the exact payload sent. USE WHEN adding or changing UI behaviour, when a browser spec fails or flakes, or when asked to test something in the browser.
+description: Write, run and debug the Playwright browser e2e suites of apps/frontend - e2e/ (a real dev server and browser, GraphQL AND the WebSocket mocked per test by e2e/support/graphql-mock.ts, desktop + phone projects, exact payloads via callsOf, state.push / refuseSockets / socketInits) and e2e-live/ (the real API bundle, signed tokens). USE WHEN adding or changing UI behaviour, when a browser spec fails or flakes, or when asked to test something in the browser.
 ---
 
 # Browser e2e (Playwright)
 
-Guide: `docs/handbook/05-testing.md`. Config: `apps/frontend/playwright.config.ts`.
+Doc: `docs/features/e2e.md`. Config: `apps/frontend/playwright.config.ts`
+(mocked) and `playwright.live.config.ts` (live). Specs: `e2e/{todos,
+notifications,profile,admin,shell}.spec.ts`.
 
 ```bash
-npm run e2e:frontend                                        # all, desktop + phone
-npx nx e2e frontend -- notes.spec.ts --project=desktop      # one area
-npx nx e2e frontend -- -g "creates a note"                  # one test
+npm run e2e:frontend                                       # all, desktop + phone
+npx nx e2e frontend -- todos.spec.ts --project=desktop     # one file
+npx nx e2e frontend -- -g "two clicks"                     # one test
+E2E_PORT=1240 npm run e2e:frontend                         # :1234 is taken by another app
+npm run e2e:live                                           # the live suite (below)
 ```
 
-Playwright starts Parcel on :1234 itself, or reuses the one already running.
-No API, no database, no sign-in: GraphQL is mocked.
+Playwright starts Parcel itself (`--dist-dir .dev-dist`) or REUSES whatever
+answers on the port - another app's dev server on :1234 means testing the
+wrong app: set `E2E_PORT`. `E2E_BASE_URL=https://...` runs against a
+deployed site (no web server; only anonymous specs make sense).
 
-## Pattern
+## The mock (`e2e/support/graphql-mock.ts`)
 
 ```ts
-const state = makeMockState({ notes: [NOTE] });       // viewer = ADA (a USER)
-await installGraphQLMock(page, state);
-await page.goto('/notes');
-await page.getByTestId('note-save').click();
-await expect.poll(() => state.calls.length).toBe(1);
-expect(state.calls[0]).toEqual({ operationName: 'CreateNote', variables: {...} });
+const state = makeMockState({ todos: [todo({ id: 't1', title: 'Renew the domain' })] });
+await installGraphQLMock(page, state);          // before goto
+await page.goto('/');
+await page.getByTestId('todos-toggle').first().click();
+await expect.poll(() => callsOf(state, 'SetTodoDone').length).toBe(1);
+expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: true });
 ```
 
-A new operation: add its `case` to `e2e/support/graphql-mock.ts` (match the
-OPERATION NAME in the `.graphql` document, e.g. `query Notes`).
+- Resolvers by ROOT FIELD in `e2e/support/mocks/<domain>.ts`
+  (`account.ts`: me, viewer, form, activity, admin*; `todos.ts`;
+  `notifications.ts`), so a single document and a `readAll` combined one
+  work alike. A field without a resolver FAILS the request (`e2e mock: no
+  resolver for "<field>"`) - it never reaches a real API.
+- Data from the factories in `mocks/factories.ts` (`me()`, `me('ADMIN')`,
+  `GUEST`, `todo()`, `notification()`, `notificationSettings()`,
+  `adminUser()`, `adminEvent()`, `formDefinition(name)` - the shared form
+  definition, as the API serves it). Typed by the generated types, every
+  field + `__typename`, or Apollo drops the result ("Missing field").
+- `MockState` (`mocks/state.ts`): the data, plus
+  - `calls` (every mutation) / `callsOf(state, 'CreateTodo')`, `operations`
+    (every operation name, queries too), `langs` (each request's `x-lang`);
+  - `fail: { CreateTodo: 'message' }` - operation OR root field name: the
+    API refuses with that message;
+  - the socket: `subscriptions` (open ones by operation name),
+    `state.push('TodoChanged', todoChangedEvent(t))` /
+    `state.push('NotificationReceived', notificationEvent(notification({...})))`
+    delivers an event as the server would; `refuseSockets: 1` refuses the
+    next connect like an expired token; `socketInits` (each
+    `connection_init` payload: token, `x-lang`) and `socketInitAt`
+    (`operations.length` at each connect - "what was read after the
+    reconnect": `state.operations.slice(state.socketInitAt[1])`).
+- New API field: a resolver in its `mocks/<domain>.ts`; new type: a factory;
+  new data: a `MockState` field + its default in `makeMockState`.
 
 ## Rules that save hours
 
-- Return every field the document selects (null included) with `__typename`,
-  or Apollo drops the result ("Missing field" in the console).
-- An operation the mock does not know fails with `e2e mock: unknown operation`
-  - it never reaches a real API.
-- Assert the exact payload (`state.calls`), not just that a request happened.
-- Wait with `expect.poll` / web-first assertions, never `waitForTimeout`.
+- Assert the exact payload (`callsOf`), and that nothing was sent when the
+  shared rules refuse (`expect(callsOf(state, 'CreateTodo')).toEqual([])`).
+- Wait with `expect.poll` / web-first assertions, never `waitForTimeout`;
+  wait for `state.subscriptions` to contain the operation before `push`.
 - Drive through `data-testid`; Playwright pierces open shadow roots.
-- Subscriptions are mocked too (the WebSocket): `state.subscriptions` lists
-  the open ones, `state.push('NoteEvents', noteEvent('CREATED', note))`
-  delivers an event as the server would.
-- A guest: `makeMockState({ viewer: GUEST })`. A failing API:
-  `fail: { DeleteNote: 'message' }`.
+  Form fields are `<prefix>-<field>`, errors `<prefix>-error-<field>`.
+- Language: `page.addInitScript(() => localStorage.setItem('lang', 'en'))`.
+- Dates: `page.clock.setFixedTime(new Date('2026-12-01T10:00:00Z'))` before
+  `goto`. Timers still run, but `Date.now` stands still: `debounceTime`
+  never fires (use `auditTime` in the app); and with a fixed clock (or the
+  API's `FIXED_TODAY`) every timestamp is equal - never assert an order by time.
+- Roles: `me: me('ADMIN')`, a guest `me: GUEST` (the sign-in card).
 - `trackErrors(page)` before `goto`, `expect(errors).toEqual([])` at the end.
-- Every spec runs at phone width too: fix overflow, do not skip the project.
+- The mock allows every header: a header the REAL API's CORS refuses passes
+  here - a new request header needs `apps/api/src/config.ts` and the
+  preflight case of `apps/api/e2e/auth.e2e-spec.ts`.
+- Every spec runs at phone width too (`phone` = Pixel 7): fix the overflow,
+  do not skip the project.
+
+## The live suite (`e2e-live/`)
+
+`npm run e2e:live` builds the API bundles, then `global-setup.ts` starts a
+stand-in token service (signs ID tokens like Firebase; its JWKS replaces
+Google's) and the BUILT `apps/api/dist/local.js` (every domain, memory data
+and pub/sub, `PLATFORM_ADMIN_EMAIL=root@example.com`). No mock: permissions,
+ownership and the rules are the real ones. `support/people.ts`: `signIn(browser,
+uid, { name, email, verified, push, lang })` gives a person with a page and `graphql(...)`,
+`open(person, path)`, `runDailyJobs()`, `unique()`. Serial, one worker;
+each test makes its own people (`admin.spec.ts`, `push.spec.ts` - real web
+push through a stand-in push service and the service worker).
 
 ## Failures
 
 - Trace: `npx playwright show-trace apps/frontend/test-results/<test>/trace.zip`.
-- `Executable doesn't exist`: `npx playwright install chromium` (the browser
-  build is tied to the pinned `@playwright/test` version).
+- `Executable doesn't exist`: `npx playwright install chromium`.
 - Blank page / "Cannot find module" after adding files: `npx nx clean frontend`.
-- Real sign-in cannot be driven headlessly: the role comes from the mocked
-  `Viewer` operation. A deployed site: `E2E_BASE_URL=https://... npm run e2e:frontend`
-  (only the anonymous specs make sense there).
+- A test sees an old page: another dev server holds the port (`E2E_PORT`).
+- Real sign-in is not driven in `e2e/`: the person comes from the mocked
+  `me` / `viewer`.

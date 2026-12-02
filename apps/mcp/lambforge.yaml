@@ -1,0 +1,103 @@
+# =============================================================================
+# The MCP server - the product as TOOLS for an AI assistant. No source code:
+# this file is the whole lambda. The runtime (Apollo MCP Server) introspects
+# the gateway at pod start and turns each operation below into one tool.
+#
+#   tool name   = the operation name (a verb an agent can pick from a list)
+#   tool input  = the operation's variables
+#   tool docs   = the descriptions in the API schema (apps/api/**/*.types.ts
+#                 and the controllers) - write those for an agent to read
+#
+# WHO THE AGENT IS: the caller's `Authorization` header is forwarded to the
+# gateway, so the assistant acts as the signed-in person and can do exactly
+# what that person can. This lambda holds no secret.
+#
+# THIS FILE IS NOT THE SECURITY BOUNDARY: the built-in `execute` tool runs any
+# operation of the graph. What an assistant must never do is refused in the
+# API itself: a service checks `user.via === 'mcp'` (the runtime stamps
+# `x-lambforge-via: mcp` on every upstream request) and answers "people only"
+# (`error.people-only` - skill `mcp-server`).
+#
+# After a schema change: `npm run deploy -- mcp` (the schema is read at pod
+# start). Connect a client: docs/features/assistant.md, skill `mcp-server`.
+# =============================================================================
+function:
+  name: mcp
+  route: mcp
+  # GET = the server-to-client stream, POST = client-to-server. Both required.
+  method: ['GET', 'POST', 'OPTIONS']
+  network: ['public']
+  env: nodejs-graphql-mcp
+
+  mcp: true
+  # The federation gateway lambda of this project (apps/gateway).
+  mcpGraph: gateway
+
+  # The reader's language reaches the API (refusals are answered in it).
+  mcpForwardHeaders:
+    - name: x-lang
+
+  mcpOperations:
+    # --- start here ---
+    - query: |
+        query GetMe {
+          me { viewer { id email name role } firstSeenAt }
+        }
+
+    # --- todos (the example domain: replace with your own tools) ---
+    - query: |
+        query ListTodos($openOnly: Boolean) {
+          todos(openOnly: $openOnly) {
+            id title notes priority dueDate remind done doneAt overdue
+          }
+        }
+    - mutation: |
+        mutation CreateTodo($input: TodoInput!) {
+          createTodo(input: $input) { id title priority dueDate remind done }
+        }
+    - mutation: |
+        mutation UpdateTodo($id: String!, $input: TodoUpdateInput!) {
+          updateTodo(id: $id, input: $input) { id title priority dueDate remind done }
+        }
+    - mutation: |
+        mutation SetTodoDone($id: String!, $done: Boolean!) {
+          setTodoDone(id: $id, done: $done) { id title done doneAt }
+        }
+
+    # --- what happened ---
+    - query: |
+        query ListNotifications($unreadOnly: Boolean) {
+          notifications(unreadOnly: $unreadOnly, limit: 30) {
+            unread
+            items { id type actor subject detail dueDate count link read createdAt }
+          }
+        }
+    - query: |
+        query MyActivity($limit: Int) {
+          activity(limit: $limit) { at actor action subject detail }
+        }
+
+  scaleOptions:
+    executorType: newdeploy
+    minScale: 1
+    maxScale: 2
+    targetCpu: 75
+    minCpu: 50
+    maxCpu: 500
+    minMemory: 96
+    maxMemory: 512
+    concurrency: 1
+    functionTimeout: 120
+    idleTimeout: 120
+    specializationTimeout: 120
+
+environment:
+  name: nodejs-graphql-mcp
+  image: rxdi/fission-nodejs-graphql-mcp:0.0.10
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL

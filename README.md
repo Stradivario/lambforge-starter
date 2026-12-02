@@ -1,40 +1,65 @@
 # Lambforge starter
 
 A complete, deployable [Lambforge](https://lambforge.com) application in one
-Nx monorepo - clone it, rename it, build your product on top.
+Nx monorepo - clone it, rename it, replace the example domain with yours.
+
+## What you get
 
 | | |
 |---|---|
-| `apps/api` | GraphQL API (`@gapi/core`): a private federation subgraph, plus a public WebSocket lambda for subscriptions built from the same source |
+| `apps/api` | GraphQL API (`@gapi/core`, `@rxdi` DI, RxJS-first). One source, deployed as a private federation subgraph (`api`) and a public WebSocket lambda (`subscriptions`) |
 | `apps/gateway` | Federation gateway: verifies the sign-in token at the edge |
-| `apps/frontend` | Web app: Lit web components, a store, typed GraphQL, Parcel |
-| `packages/shared` | Generated API types + rules both sides run |
+| `apps/scheduler` | A daily cron lambda: reminders and the outbox sweep |
+| `apps/mcp` | An MCP server: your app as tools for an AI assistant (yaml only) |
+| `apps/frontend` | Web app and installable PWA: Lit web components, a store per feature, typed GraphQL, Parcel |
+| `packages/shared` | Generated API types + the rules both sides run |
 
-It comes with sign-in (Firebase), role-based permissions (default deny),
-live updates (GraphQL subscriptions over NATS), a worked example feature
-(`notes`), Jest specs, an API e2e suite against the
-built bundle, Playwright browser tests, ESLint with module boundaries, CI and
-a one-command deploy.
+Built in:
+
+- **Sign-in** with Firebase (Google, e-mail + password, two-step
+  verification); roles GUEST / USER / ADMIN / SYSTEM; default-deny
+  permission maps; every record owned by a person.
+- **An example domain, `todos`**, end to end: CRUD, a backend-defined form
+  validated on both sides, live changes on every device, a daily reminder,
+  MCP tools, specs and e2e - the pattern to copy, then delete.
+- **Notifications**: an outbox and dispatcher, the bell (live), an inbox,
+  e-mail (Resend), web push (VAPID), per-category settings.
+- **Live updates**: GraphQL subscriptions over NATS, fresh token per socket,
+  catch-up after a reconnect.
+- **An audit trail** every mutation must feed (a spec enforces it).
+- **A platform admin panel**: people, the notification outbox with
+  redelivery, activity, announcements.
+- **Backend-defined forms**, **two languages** (English, Bulgarian),
+  **themes and branding by configuration**, **a PWA** (offline page, push,
+  install).
+- **Tests**: Jest unit specs, an API e2e suite against the built bundles,
+  Playwright browser tests (mocked API) and a live suite; ESLint with module
+  boundaries; CI; a one-command deploy.
+
+## Requirements
+
+- Node from [`.nvmrc`](.nvmrc) (24; `nvm use`), npm 11+.
+- Docker - optional, for a local NATS (`npm run infra`). Without it set
+  `PUBSUB=memory` in `apps/api/.env`.
 
 ## Start
 
-Node 24+, npm 11+.
-
 ```bash
-node tools/setup/rename.mjs my-app "My App"   # optional: your scope and title
 npm install
 cp apps/api/.env.example apps/api/.env
-npm run infra            # NATS on :4222, needs docker
+npm run infra            # NATS on :4222 (docker) - or PUBSUB=memory in apps/api/.env
 npm run build:shared
-npm start
+npm start                # api :9000 and web :1234
 ```
 
 - Web app: http://localhost:1234
 - API: http://localhost:9000/graphql (playground: http://localhost:9000/altair)
 
-Notes are kept in memory until you set `PERSISTENCE=mongo` and `MONGO_URI`
-in `apps/api/.env`. No docker? Set `PUBSUB=memory` there and skip
-`npm run infra` - one local process then delivers its own events.
+Data is kept in memory until you set `PERSISTENCE=mongo` and `MONGO_URI` in
+`apps/api/.env` (`docker compose --profile mongo up -d` starts a MongoDB).
+
+**With an AI assistant:** open the repo and say "prepare the project" - the
+`prepare-project` skill runs these steps and checks each one.
 
 ## Check
 
@@ -43,34 +68,39 @@ npm run verify          # lint, type check, unit specs, API e2e, changelog check
 npm run e2e:frontend    # browser tests (first time: npx playwright install chromium)
 ```
 
+## Make it yours
+
+```bash
+node tools/setup/rename.mjs my-app "My App"   # npm scope @my-app/*, display name, database name
+npm install && npm run verify
+```
+
+`--dry-run` lists the files first. Then replace the `todos` domain with your
+first one: [`docs/features/todos.md`](docs/features/todos.md), "How to
+replace it", and skill `add-feature`.
+
 ## Deploy to Lambforge
 
-```bash
-npx @gapi/gcli login                    # opens the browser
-npx @gapi/gcli project:list
-npx @gapi/gcli project:use <projectId>  # and put the id in lambforge.project.json
-```
+1. `npx @gapi/gcli login`, `npx @gapi/gcli project:list`, and put your
+   project id into [`lambforge.project.json`](lambforge.project.json).
+2. Install NATS (marketplace plugin) and MongoDB (plugin or Atlas) in the
+   project.
+3. Create the secret `environment` with at least `MONGO_URI`,
+   `NATS_SERVER_URI`, `FIREBASE_PROJECT_ID`, `SERVICE_KEY`, `GATEWAY_URL`,
+   `APP_URL` (optional: e-mail, push, admins).
+4. `npm run deploy` - six lambdas (`api`, `subscriptions`, `gateway`,
+   `scheduler`, `mcp`, `web`), in order, each build awaited; it prints the
+   addresses.
 
-Install NATS in the project (marketplace plugin) and create a secret named
-`environment` (dashboard -> Secrets) with `MONGO_URI`, `NATS_SERVER_URI`
-(`nats://nats.<projectId>.svc.cluster.local:4222`), and optionally
-`FIREBASE_PROJECT_ID` and `PLATFORM_ADMIN_EMAIL`, then:
+Details, CI and troubleshooting: [`docs/features/deployment.md`](docs/features/deployment.md).
 
-```bash
-npm run deploy
-```
+## Docs
 
-It deploys `api`, `api-subscriptions`, `gateway` and `web`, waits for each build and prints the
-site's address. Details, CI and troubleshooting:
-[`docs/features/deployment.md`](docs/features/deployment.md).
+- [`AGENTS.md`](AGENTS.md) - the guide for people and AI agents alike;
+  skills in `.agents/skills/` (Claude Code loads them from `.claude/skills`).
+- [`docs/handbook/`](docs/handbook/README.md) - how it is built.
+- [`docs/features/`](docs/features/README.md) - every feature's current state.
+- `node scripts/changelog.mjs render --feature <slug>` - a feature's history.
 
-## Build your app
-
-Read [`AGENTS.md`](AGENTS.md) (the guide for people and AI agents alike),
-then [`docs/handbook/`](docs/handbook/README.md). To add your first feature,
-copy `notes` - the steps are in `.agents/skills/add-feature/SKILL.md`.
-
-Working with an AI agent: `AGENTS.md` and the skills in `.agents/skills/`
-(Claude Code loads them from `.claude/skills`) carry the patterns of this
-repo; the Lambforge platform skill is installed once per machine
+The Lambforge platform skill is installed once per machine
 (https://lambforge.com/skills).

@@ -1,4 +1,4 @@
-// Module boundaries for every app - the rules of docs/handbook/11-code-structure.md,
+// Module boundaries for every app - the rules of docs/handbook/04-code-structure.md,
 // checked on RESOLVED paths (an alias and a relative path to the same file are
 // the same import):
 //

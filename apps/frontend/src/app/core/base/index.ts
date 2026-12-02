@@ -29,7 +29,7 @@ export const noRetry = <T>(): MonoTypeOperatorFunction<T> => identity;
 
 /**
  * The typed transport every provider extends: a document is named by its
- * FILE name (`'notes.query.graphql'` - `DocumentTypes` autocompletes it and a
+ * FILE name (`'todos.query.graphql'` - `DocumentTypes` autocompletes it and a
  * typo is a type error), the answer is the generated `IQuery` / `IMutation`.
  */
 export class BaseGraphqlService {

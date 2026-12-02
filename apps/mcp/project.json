@@ -1,0 +1,12 @@
+{
+  "name": "mcp",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "tags": ["type:lambda", "kind:mcp"],
+  "targets": {
+    "deploy": {
+      "command": "npm run deploy",
+      "options": { "cwd": "{projectRoot}" }
+    }
+  }
+}

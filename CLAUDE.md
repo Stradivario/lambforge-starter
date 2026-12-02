@@ -12,9 +12,13 @@ too. Keep this file a thin loader; never duplicate guidance here.
 - Project skills auto-load from `.claude/skills` (a symlink to
   `.agents/skills` - edit skills THERE, one source of truth). Invoke with
   `/<name>`; the table is in AGENTS.md.
+- Just cloned / "prepare the project": skill `prepare-project` (Node from
+  `.nvmrc`, install, `.env`, build, verify, run).
 - Platform knowledge (gcli, lambforge.yaml, MCP tools, secrets, clusters) is
   NOT in this repo: use the user-scope `lambforge` skill and the Lambforge MCP
-  tools. Never ask for a token, never read `~/.graphql-server/`.
+  tools. `.mcp.json` declares the Lambforge MCP server (`npx gcli mcp:start`,
+  the `gcli login` session) and Nx's; installing the skill is step 5 of
+  `prepare-project`. Never ask for a token, never read `~/.graphql-server/`.
 - Documentation-driven: every change ships with a changelog fragment
   (`node scripts/changelog.mjs new <feature> "<summary>"`, then `check`) and an
   up-to-date `docs/features/<feature>.md`. Learned something non-obvious?

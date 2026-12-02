@@ -1,9 +1,0 @@
-subscription NoteEvents {
-  noteEvents {
-    type
-    noteId
-    note {
-      ...NoteFragment
-    }
-  }
-}

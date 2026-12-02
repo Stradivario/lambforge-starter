@@ -4,10 +4,19 @@
 # `npm run build` here first, then deploy (`npm run deploy -- frontend` at the
 # repo root does both and passes the gateway URL to the build as GRAPH_URL).
 #
-# Give users the SITE url that gcli prints (`Site:`),
-# https://<projectId>-web.lambforge.com - the app is served at the host root
-# there, so absolute asset paths and deep links work.
-# Google sign-in: add that host to the Firebase project's authorized domains.
+# Addresses (the app is served at the host root on all of them, so absolute
+# asset paths and deep links work):
+#   https://<projectId>-web.lambforge.app   the site url gcli prints (`Site:`)
+#   https://<name>.lambforge.app            a platform name: add a `domains:`
+#                                           block here (skill `deploy`)
+#   https://app.your-domain.com             your own domain (the DNS records
+#                                           gcli / the dashboard give you)
+# Sign-in: EVERY host people open must be in the authorized domains of the
+# accounts (Firebase) project, or sign-in answers auth/unauthorized-domain.
+#
+# Branding and theme are settings, not code: APP_NAME, APP_THEME, APP_PRIMARY,
+# APP_LOGO_URL... at build time (lambforge.project.json `web`) or at run time
+# in dist/lambforge-config.json (docs/features/theming.md).
 # =============================================================================
 function:
   name: web
@@ -45,7 +54,7 @@ function:
 
 environment:
   name: static-hosting
-  image: rxdi/fission-nodejs-static:0.0.3
+  image: rxdi/fission-nodejs-static:0.0.8
   builder: rxdi/fission-node-builder:1.0.10
   poolSize: 0
   minCpu: 0

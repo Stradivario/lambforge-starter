@@ -1,16 +1,16 @@
 ---
 name: data-access
-description: How the API reaches MongoDB (and any other external service) - connection modules with forRoot and a lazy async factory that fails startup, tokens in their own file, the repository pattern (Mongo + in-memory twins), owner-scoped queries, secrets vs envSecrets, RxJS around driver promises. USE BEFORE adding a collection, a repository, an index, a new external connection (Redis, NATS, S3, RabbitMQ, an HTTP API), or when the pod is "Ready" but every query fails.
+description: How the API reaches MongoDB (and any other external service) - connection modules with forRoot and a lazy async factory that fails startup, tokens in their own file, the document store (`Stores`: one contract over MongoDB and process memory), records = generated types, owner-scoped queries, indexes, the replica-set reconnect, the MongoDB / NATS marketplace plugins, secrets vs envSecrets, RxJS around driver promises. USE BEFORE adding a collection, a repository, an index, a new external connection (Redis, NATS, S3, RabbitMQ, an HTTP API), or when the pod is "Ready" but every query fails.
 ---
 
 # Data access
 
 Doc: `docs/features/connection-modules.md`. Code:
-`apps/api/src/app/database/`, `apps/api/src/app/notes/*repository.ts`.
+`apps/api/src/app/database/` (`database.module.ts`, `database.tokens.ts`,
+`mongo-stores.ts`, `memory-stores.ts`). Users: `todos/todos.service.ts`,
+`notifier/notifier.service.ts`.
 
 ## Connections are modules
-
-Every connection to an external service lives in its own module:
 
 ```ts
 DatabaseModule.forRoot({ uri: ENVIRONMENT.MONGO_URI, persistence: ENVIRONMENT.PERSISTENCE })
@@ -19,66 +19,89 @@ DatabaseModule.forRoot({ uri: ENVIRONMENT.MONGO_URI, persistence: ENVIRONMENT.PE
 - The provider is `lazy: true` with an async `useFactory`: `Bootstrap()`
   awaits it. No connection = the factory rejects = the app does not start =
   the pod fails its health check (instead of "Ready" but broken).
-- Build the provider object INSIDE `forRoot`; write the connect logic inline
-  in the factory. Never connect in `OnInit` (not awaited), never wrap the
-  connect in a `try/catch` that only logs.
-- The token and config interface live in `<name>.tokens.ts`, never in the
-  module file (services import the token; the module imports the services).
-- A provider that depends on a lazy one is lazy too (`notes.module.ts`).
-- Add a `HealthModule` check for it in `app.module.ts`.
-- Pool: `maxPoolSize: 5, minPoolSize: 0, maxIdleTimeMS: 60_000` - many warm
-  pods must not pin idle connections.
+- Build the provider object INSIDE `forRoot`; the connect logic inline in
+  the factory. Never connect in `OnInit` (not awaited), never a
+  `try/catch` that only logs.
+- Token + config interface in `<name>.tokens.ts`, never in the module file
+  (services import the token; the module imports the services).
+- A provider that depends on a lazy one is lazy too (`Stores`).
+- A `HealthModule` check for it in `app.module.ts` (`database` = ping;
+  `nats` = liveness).
+- Pool: `maxPoolSize: 5, minPoolSize: 0, maxIdleTimeMS: 60_000`.
+- A replica set reached through ONE address (a load-balanced Service,
+  `directConnection=true`): the factory asks `hello`, reconnects to the
+  members by name (`replicaSet=`) and logs `[database] replica set "<name>"`.
+  Members that do not resolve from the pod: it stays on the single address
+  and says why.
 
-NATS is such a module already (`NatsModule.forRoot({ startupTimeout })` from
-`@rxdi/nats`, in `app.module.ts`): pub/sub for subscriptions today, and the
-client (`NatsClientService`) for service-to-service messages when a second
-service appears.
+NATS is such a module too (`NatsModule.forRoot({ startupTimeout })` in
+`app.module.ts`, `PUBSUB=nats`). A new connection (Redis, S3...) copies
+`database/`: module + tokens + `index.ts`, the alias in `aliases.cjs` and
+`tsconfig.json`, a layer in `apps/api/eslint.config.mjs` (below `auth`).
 
-A new connection (Redis, S3...) copies `database/`: module + tokens + index,
-registered in `tsconfig.json` paths, `aliases.cjs` and the ESLint layers
-(below `auth`).
+## The document store
 
-## Repositories
+A service never touches the driver:
 
-A feature never touches the driver from its service:
+```ts
+constructor(@Inject(Stores) private stores: Stores) {}
+private get todos() { return this.stores.collection<TodoRecord>('todos'); }
 
-- `<feature>.tokens.ts` - the repository interface + `InjectionToken`.
-- `mongo-<feature>.repository.ts` - the real one.
-- `memory-<feature>.repository.ts` - the same contract in memory, used when
-  `PERSISTENCE=memory` (development default, specs, e2e).
-- The module picks: `useFactory: (db) => db ? new Mongo...(db) : new Memory...()`.
+this.todos.find({ userId: user.id, done: false })
+this.todos.findOne({ id, userId: user.id })
+this.todos.insert(record)                      // insertIfAbsent(record) -> true when new
+this.todos.update({ id, userId: user.id }, { done: true })   // first match, or null
+this.todos.updateMany({ userId, id: { in: ids } }, { remindedOn: date })
+this.todos.remove({ id, userId: user.id })     // the number removed
+```
 
-Rules:
-- **Every method takes the owner / tenant id** and every query carries it.
-- Return Observables: `defer(() => collection.find(...).toArray())`.
-- Convert at the edge: `_id` -> `id` string, `Date` -> ISO string. The rest
-  of the app never sees an `ObjectId`.
-- An id that is not a valid `ObjectId` is "not found", not a crash.
-- Collections are lowercase plural literals (`notes`). Indexes: create them
-  in the Mongo repository's constructor path or a migration script, and name
-  them in the feature doc.
+- ONE contract (`Collection<T>` in `database.tokens.ts`), two
+  implementations: `MongoStores` and `MemoryStores` (`PERSISTENCE=memory`:
+  development default, specs, e2e). A method added to one goes into both,
+  with a case in `memory-stores.spec.ts`.
+- `where` = equality on top-level fields or `{ in: [...] }`. Anything
+  richer (search, ranges, sorting) happens in the service after an
+  owner-scoped `find` (`byUrgency` in `TodosService.list`).
+- **Every `where` carries the owner (`userId`)** - or the tenant (skill
+  `multi-tenancy`) - unless the caller has just proven access to that record.
+- **A record is the generated GraphQL type** + what never leaves the API:
+  `TodoRecord = Omit<ITodo, '__typename' | 'overdue'> & { userId; remindedOn }`,
+  stripped before sending (`sentTodo`). Dates are ISO strings; `id` is a
+  string the app makes (`randomUUID()`, or a known id + `insertIfAbsent`
+  when the same thing must never be created twice - `AccountService` for
+  `users`).
+- A new collection: its name in `COLLECTIONS`, its indexes in `INDEXES`
+  (created at startup). One owner domain each; another domain may READ it
+  through `Stores` (`TodoJobs` reads `users`), never import the owner.
 
 ## Configuration and secrets
 
-- Everything from the environment is read once, in `app.constants.ts`
-  (`ENVIRONMENT`) or `auth.config.ts`.
-- Deployed: the `environment` secret is listed in BOTH `secrets` and
-  `envSecrets` in `lambforge.yaml`; its keys are in `process.env` before the
-  bundle loads. Values are pasted on the Lambforge dashboard, never committed.
+- Everything from the environment is read once: `ENVIRONMENT` in
+  `app.constants.ts`, `AUTH_CONFIG` in `auth/auth.config.ts`.
+- Deployed: the `environment` secret is in BOTH `secrets` and
+  `envSecrets` of `apps/api/lambforge.yaml`; its keys are in `process.env`
+  before the bundle loads. Values on the Lambforge dashboard, never in git.
+  Changing a value restarts the lambdas that mount it - no redeploy.
 - Local: `apps/api/.env` (from `.env.example`).
-- MongoDB Atlas: connect it with the Lambforge Atlas connector (IP allowlist)
-  and put the URI in the secret as `MONGO_URI`.
+- Deployed MongoDB and NATS: the project's marketplace plugins
+  (`npx gcli plugin:install --name mongodb-plugin` / `nats-plugin`):
+  `MONGO_URI=mongodb://mongodb.<projectId>.svc.cluster.local:27017/<db>`,
+  `NATS_SERVER_URI=nats://nats.<projectId>.svc.cluster.local:4222`.
 
 ## Test
 
-Service specs run over the memory repository (no mocking library). To check
-the Mongo repository by hand: `PERSISTENCE=mongo MONGO_URI=mongodb://localhost:27017/starter npx nx start api`.
+Service specs run over `new MemoryStores()` (`notifier.service.spec.ts`), no
+mocking library. The Mongo store by hand:
+`PERSISTENCE=mongo MONGO_URI=mongodb://localhost:27017/starter npx nx start api`.
+The pipeline e2e runs on a real MongoDB when `E2E_MONGO_URI` is set.
 
 ## Debug
 
 | Symptom | Cause |
 |---|---|
 | The API exits at start with a Mongo error | the point of the module: fix `MONGO_URI` / the allowlist |
-| `[database] in-memory persistence` in production logs | `NODE_ENV` is not `production` and `PERSISTENCE` is unset |
+| `not primary and secondaryOk=false` | a replica set behind one address; look for `[database] replica set` in the log |
+| `[database] in-memory persistence` in production | `NODE_ENV` is not `production` and `PERSISTENCE` is unset |
 | Data disappears on restart | memory persistence |
-| The API exits at start with a NATS timeout | NATS is not reachable: `npm run infra`, `NATS_SERVER_URI` |
+| The API exits at start with a NATS timeout | NATS unreachable: `npm run infra`, `NATS_SERVER_URI`, or `PUBSUB=memory` locally |
+| `'x' is a lazy provider ... must be lazy too` | a provider with `deps: [Database]` lacks `lazy: true` |

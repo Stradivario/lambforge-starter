@@ -1,0 +1,78 @@
+# =============================================================================
+# The scheduler - a scale-to-zero cron lambda (skill `cron-function`). The
+# time trigger below is the ONLY clock of the product: once a day it calls
+# `runDailyJobs` on the API through the gateway, proving itself with the
+# service key of the `environment` secret (SERVICE_KEY). The gateway turns
+# that key into the SYSTEM caller, which may run the daily jobs and nothing
+# else.
+#
+# All the work happens in the API (apps/api/src/app/todos/todos.jobs.ts) and
+# is idempotent, so a retried or repeated run is safe:
+#   - each person is reminded once a day of their due / overdue todos
+#     (TODOS_DUE - the bell, push and e-mail, as their settings say)
+#   - whatever the notification outbox still holds is delivered
+# A new recurring job: a method there, called from `runDailyJobs` (skill
+# `cron-function`) - never a timer inside the API.
+#
+# Run it by hand: `npx gcli lambda:test --name scheduler`.
+# =============================================================================
+function:
+  name: scheduler
+  route: scheduler
+  file: ./src/main.ts
+  script: build.sh
+  package: package.json
+  params: []
+  configs: []
+  # GATEWAY_URL (https://functions.lambforge.com/<projectId>/gateway) and
+  # SERVICE_KEY. Read with context.getSecret('environment').
+  secrets: ['environment']
+  env: nodejs
+  # Nothing calls it from outside: the trigger does.
+  network: ['private']
+  method: ['GET', 'POST', 'OPTIONS']
+  uploadAsZip: true
+  scaleOptions:
+    minCpu: 10
+    maxCpu: 200
+    minMemory: 32
+    maxMemory: 128
+    # A pod starts for the run and is reaped after idleTimeout.
+    minScale: 0
+    # Two runs must never overlap.
+    maxScale: 1
+    targetCpu: 80
+    executorType: newdeploy
+    idleTimeout: 60
+    concurrency: 1
+    # The API does the work while this waits for its answer: thousands of
+    # people with due todos must fit.
+    functionTimeout: 300
+    specializationTimeout: 120
+
+# 05:00 UTC = 07:00 / 08:00 in Sofia: the reminders are in the inbox when the
+# working day starts. Keep this block equal to production - a deploy replaces
+# the live trigger when name or cron differ.
+triggers:
+  time:
+    triggerName: daily
+    cron: '0 5 * * *'
+
+environment:
+  name: nodejs
+  image: rxdi/fission-node:0.0.21
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL
+
+options:
+  bundler:
+    watch: ['src']
+    outfile: 'index.js'
+    bundle: true
+    minify: false
+    target: node24

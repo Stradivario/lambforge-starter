@@ -1,53 +1,64 @@
 ---
 name: code-structure
-description: Where code goes and how it imports in every app - modules with one entry point (index.ts), features by route with one folder per component, relative imports inside a module, the entry-point alias from outside, layers that point down, features that never import each other, lazy modules that are never re-exported, the ESLint boundaries rule, the alias lists (tsconfig paths, aliases.cjs). USE BEFORE creating a file, folder, component, service, route or module, moving code, adding an import alias, or when ESLint reports boundaries/entry-points.
+description: Where code goes and how it imports in every app - modules with one entry point (index.ts), features by route with one folder per component, relative imports inside a module, the entry-point alias from outside, layers that point down, features / domains that never import each other, lazy modules that are never re-exported, the ESLint boundaries rule, the alias lists (tsconfig paths, aliases.cjs). USE BEFORE creating a file, folder, component, service, route, domain or module, moving code, adding an import alias, or when ESLint reports boundaries/entry-points.
 ---
 
 # Code structure
 
 Guide: `docs/handbook/04-code-structure.md`. Rule: `tools/eslint/boundaries.mjs`
-(each app's `eslint.config.mjs` passes its module / layer map).
+(each app's `eslint.config.mjs` passes its module / layer / feature lists).
 
 ## Where
 
 | App | Modules (entry point = `index.ts`) | Layers, lowest first |
 |---|---|---|
-| `apps/api` | `app/database` (`@database`), `app/auth` (`@auth`), one per feature (`@notes`) | config -> database -> auth -> features |
-| `apps/frontend` | `app/core/<module>` (`@core/<module>`), `app/shared/<module>`, `app/shared/components/<name>` | config -> core -> shared -> features (`home`, `notes`...) |
-| `packages/shared` | one folder per domain, exported from `src/index.ts` | - |
+| `apps/api` | `app/database` (`@database`), `app/auth` (`@auth`), `app/audit` (`@audit`), `app/notifier` (`@notifier`), one per DOMAIN (`@account`, `@todos`, `@notifications`, `@admin`, `@forms`) | config (`app.constants.ts`, `app.context.ts`, `app.errors.ts`, `config.ts`) -> database -> auth -> audit -> notifier -> a domain |
+| `apps/frontend` | `app/core/<module>` (`@core/app`, `@core/i18n`, `@core/navigation`, `@core/providers`, `@core/theme`...), `app/shared/<module>` (`@shared/styles`, `@shared/icons`), `app/shared/components/<name>` (`@shared/components/dynamic-form`) | config (`environment.ts`, `@introspection`) -> core -> shared -> a feature (route folders: `todos`, `notifications`, `profile`, `admin`, `welcome`, `not-found`) |
+| `packages/shared` | one folder per area (`activity`, `dates`, `forms`, `i18n`, `introspection`, `notify`, `todos`), all exported from `src/index.ts` | - |
 
 - Frontend: a service used by 2+ features -> `core/<module>`; a reusable
   component -> `shared/components/<name>`; everything else in its route's
-  folder, one folder per component.
-- API: a feature = one module folder (controller, service, types, tokens,
-  repositories).
-- Both sides need it and it is pure -> `packages/shared`.
+  folder, one folder per component (`todos/components/todos-page/`), the
+  store in `<feature>/store/` (skill `frontend-store`).
+- API: a domain = one module folder (controller, service, types, records,
+  jobs - `app/todos/`). Domains never import each other: what two need goes
+  DOWN (who changed what -> `audit`, telling people -> `notifier`); a domain
+  may READ another collection through `Stores` (skill `data-access`).
+  `admin` and `forms` are served with `account`.
+- Both sides need it and it is pure -> `packages/shared` (form rules,
+  messages, `isDue`, `byUrgency`).
 
 ## Imports
 
-- **Inside** a module or feature: relative (`./notes.service`).
-- **From outside**: only the entry point (`@auth`, `@core/session`,
+- **Inside** a module or feature: relative (`./todos-actions`) - never the
+  module's own alias (its entry imports you back: a cycle, and DI injects
+  `undefined`).
+- **From outside**: only the entry point (`@auth`, `@core/app`,
   `@shared/styles`) - never a file behind it, never a relative path that
   climbs into it.
 - **Direction**: a file never imports a higher layer; features never import
   each other (move what both need down).
-- An entry point never re-exports a **lazy** module
-  (`@core/auth/platform-auth` is its own entry, loaded with `import()`): a
-  barrel that re-exports it puts the Firebase SDK in the main bundle.
+- An entry point never re-exports a **lazy** module:
+  `@core/auth/platform-auth` (Firebase) is its own entry, loaded with
+  `import()` by `@core/session`; re-exporting it from `core/auth/index.ts`
+  puts the Firebase SDK in the main bundle.
 - Workspace packages are imported by package name (`@starter/shared`), never
   through a tsconfig path.
-- Frontend aliases always have a module after them (`@core/session`): Parcel
-  rejects a bare `@core`.
+- Frontend aliases always have a module after them (`@core/session`):
+  Parcel rejects a bare `@core`.
 
 ## A new module / alias (three lists, kept equal)
 
 1. `tsconfig.json` `paths` (the bundler and the editor).
 2. `aliases.cjs` (ESLint import sorting + boundaries, Jest `moduleNameMapper`).
-3. `eslint.config.mjs`: `modules`, the right `layers` entry, and `features`
-   for a feature / route folder.
+3. `eslint.config.mjs`: `modules`, the right `layers` entry, and for an API
+   domain the `domains` list / for a frontend route folder the `features`
+   list.
 
-Frontend `core/<x>` and `shared/<x>` folders are found automatically
-(`each: true`): they only need an `index.ts`.
+Frontend `core/<x>`, `shared/<x>` and `shared/components/<x>` folders are
+found automatically (`each: true`, `nested`): they only need an `index.ts`.
+A new API domain: its folder + `@<domain>` in the three lists + `DOMAINS`
+in `app/app.constants.ts` (skill `add-feature`).
 
 ## Verify
 
@@ -55,3 +66,6 @@ Frontend `core/<x>` and `shared/<x>` folders are found automatically
 npx nx run-many -t lint typecheck -p <app>
 npx nx build frontend      # the main bundle must not grow by a lazy module
 ```
+
+ESLint runs from each project folder (no root config): an editor marking
+every file needs `eslint.workingDirectories` (`.vscode/settings.json`).

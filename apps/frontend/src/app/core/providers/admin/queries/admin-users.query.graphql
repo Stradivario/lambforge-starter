@@ -1,0 +1,11 @@
+query AdminUsers($search: String) {
+  adminUsers(search: $search) {
+    userId
+    email
+    name
+    firstSeenAt
+    lastSeenAt
+    todos
+    pushDevices
+  }
+}

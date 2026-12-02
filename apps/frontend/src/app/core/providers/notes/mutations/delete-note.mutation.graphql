@@ -1,3 +1,0 @@
-mutation DeleteNote($id: String!) {
-  deleteNote(id: $id)
-}

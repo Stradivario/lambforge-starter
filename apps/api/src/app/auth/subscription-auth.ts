@@ -25,8 +25,11 @@ export const subscriptionAuth: SubscriptionAuthentication = {
         connectionParams?.['Authorization'] ??
         '',
     );
+    const lang = String(connectionParams?.['x-lang'] ?? '');
     // The subscription server's hook is typed to return a Promise.
-    return firstValueFrom(buildContext({ authorization }, { socket: true }));
+    return firstValueFrom(
+      buildContext({ authorization, 'x-lang': lang }, { socket: true }),
+    );
   },
 };
 

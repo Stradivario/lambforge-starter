@@ -5,11 +5,12 @@ import type { GraphqlContext } from '@app/app.context';
 
 import { ADMIN } from './admin';
 import { GUEST } from './guest';
+import { SYSTEM } from './system';
 import { USER } from './user';
 
 /**
  * Role-based access: one permission map per role (GUEST < USER < ADMIN, each
- * spreading the one below), checked for every resolver in the RESOLVER_HOOK
+ * spreading the one below; SYSTEM is the scheduler, apart), checked for every resolver in the RESOLVER_HOOK
  * (auth.providers.ts). A resolver missing from a role's map is DENIED - add
  * every new GraphQL field here.
  *
@@ -27,6 +28,7 @@ export enum Roles {
   GUEST,
   USER,
   ADMIN,
+  SYSTEM,
 }
 
 export type Resolvers = IQuery & IMutation & ISubscription;
@@ -47,6 +49,7 @@ export const Permissions: Union<
   GUEST,
   USER,
   ADMIN,
+  SYSTEM,
 };
 
 export const ac = new AccessControl<

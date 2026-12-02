@@ -1,0 +1,5 @@
+mutation MarkNotificationRead($id: String!) {
+  markNotificationRead(id: $id) {
+    ...NotificationFragment
+  }
+}

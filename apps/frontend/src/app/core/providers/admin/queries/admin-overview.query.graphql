@@ -1,0 +1,12 @@
+query AdminOverview {
+  adminOverview {
+    people
+    activeLastWeek
+    todosOpen
+    todosDone
+    notificationsLastWeek
+    notificationsPending
+    notificationsFailed
+    pushDevices
+  }
+}

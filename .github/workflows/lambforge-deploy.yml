@@ -1,6 +1,7 @@
 name: Deploy (Lambforge)
 
-# Builds and deploys the lambdas (api, api-subscriptions, gateway, web) with
+# Builds and deploys the lambdas (api,
+# subscriptions, gateway, scheduler, mcp, web) with
 # scripts/deploy-lambdas.mjs. Only the lambdas whose code changed are
 # deployed; "Run workflow" deploys the named ones, or all.
 #
@@ -25,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       lambdas:
-        description: 'Lambdas to deploy (space-separated: api api-subscriptions gateway web; empty = all)'
+        description: 'Lambdas to deploy (space-separated: api subscriptions gateway scheduler mcp web; empty = all)'
         required: false
         default: ''
 
@@ -74,8 +75,11 @@ jobs:
           if echo "$changed" | grep -qE '^(packages/shared/|package-lock.json|lambforge.project.json|scripts/deploy-lambdas.mjs|\.github/workflows/lambforge-deploy.yml)'; then
             pick=""                                      # shared code: all
           else
-            echo "$changed" | grep -q '^apps/api/' && pick="$pick api api-subscriptions"
+            echo "$changed" | grep -q '^apps/api/' && pick="$pick api subscriptions"
             echo "$changed" | grep -q '^apps/gateway/' && pick="$pick gateway"
+            echo "$changed" | grep -q '^apps/scheduler/' && pick="$pick scheduler"
+            # the MCP server reads the schema at start: any API change redeploys it
+            echo "$changed" | grep -qE '^apps/(mcp|api)/' && pick="$pick mcp"
             echo "$changed" | grep -q '^apps/frontend/' && pick="$pick web"
           fi
           echo "lambdas=$pick" >> "$GITHUB_OUTPUT"

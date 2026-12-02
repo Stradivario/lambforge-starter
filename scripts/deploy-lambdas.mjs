@@ -5,25 +5,25 @@
  *   node scripts/deploy-lambdas.mjs              # all, in order
  *   node scripts/deploy-lambdas.mjs gateway web  # only the named lambdas
  *
- * Lambdas: api, api-subscriptions (both from apps/api - API_MODE picks the
- * entry in its lambforge.yaml), gateway, web.
+ * Lambdas: api, subscriptions (both from apps/api - API_MODE picks the
+ * entry in its lambforge.yaml), gateway, scheduler, mcp, web.
  *
- * Needs a logged-in gcli on the right project (`gcli login`, then
- * `gcli project:use <id>`; CI: `gcli login --ci --token ...`) and the project
- * id in lambforge.project.json (or LAMBFORGE_PROJECT_ID) - the web app is
- * built with the gateway's URL in it.
+ * Needs a logged-in gcli (`gcli login`; CI: `gcli login --ci --token ...`).
+ * The project comes from lambforge.project.json (or LAMBFORGE_PROJECT_ID):
+ * the script runs `gcli project:use <id>` FIRST, every time - a deploy must
+ * never land in whatever project the machine used last.
  *
  * For each lambda, from its own lambforge.yaml:
  *   1. environment - from the yaml's `environment:` block: created when
  *      missing, updated when its image/builder differ, untouched otherwise
  *   2. build       - the app's own `npm run build` (API_MODE picks the
- *      API's entry: api | subscriptions)
+ *      API's entry)
  *   3. deploy      - lambda:update, or lambda:create the first time
  *   4. wait        - until the build log says succeeded (fails the run on
  *      failed / timeout)
- * Order matters: api first (the gateway composes it), its subscriptions
- * twin, then the gateway, then the web app (it calls the gateway and opens
- * its WebSocket on api-subscriptions).
+ * Order matters: the subgraphs first (the gateway composes them), the
+ * WebSocket twin, the gateway, then what calls it - the scheduler, the MCP
+ * server (it introspects the gateway at start) and the web app.
  */
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -41,27 +41,45 @@ const FUNCTIONS_URL = (
   process.env.LAMBFORGE_FUNCTIONS_URL || project.functionsUrl
 ).replace(/\/$/, '');
 const GATEWAY_URL = `${FUNCTIONS_URL}/${PROJECT_ID}/gateway`;
-// The route of api-subscriptions (apps/api/lambforge.yaml).
+// The route of the public WebSocket lambda (apps/api/lambforge.yaml).
 const SUBSCRIPTIONS_URL = `${FUNCTIONS_URL.replace(/^http/, 'ws')}/${PROJECT_ID}/subscriptions`;
+const MCP_URL = `${FUNCTIONS_URL}/${PROJECT_ID}/mcp`;
 
-/** name = the lambda's `function.name` in its lambforge.yaml. */
+/** Build-time settings of the web app: lambforge.project.json `web`. */
+const WEB = Object.fromEntries(
+  Object.entries(project.web ?? {}).filter(([key]) => !key.startsWith('_')),
+);
+
+/**
+ * name = the lambda's `function.name` in its lambforge.yaml. `env` reaches
+ * both the build and gcli, which resolves the !switch tags of
+ * apps/api/lambforge.yaml from it.
+ */
+const api = (mode) => ({ name: mode, dir: 'apps/api', env: { API_MODE: mode } });
 const TARGETS = [
-  // One source, two lambdas: `env` reaches both the build and gcli, which
-  // resolves the !switch tags of apps/api/lambforge.yaml from it.
-  // Private federation subgraph behind the gateway.
-  { name: 'api', dir: 'apps/api', env: { API_MODE: 'api' } },
-  // Public WebSocket server (route `subscriptions`).
-  {
-    name: 'api-subscriptions',
-    dir: 'apps/api',
-    env: { API_MODE: 'subscriptions' },
-  },
+  // One source: the private federation subgraph (every domain)...
+  api('api'),
+  // ...and the public WebSocket server (route `subscriptions`). A domain
+  // split into its own lambda adds `api('<mode>')` here (skill
+  // federation-gateway).
+  api('subscriptions'),
   { name: 'gateway', dir: 'apps/gateway' },
+  // The daily cron: calls the gateway with the service key.
+  { name: 'scheduler', dir: 'apps/scheduler' },
+  // No code: lambforge.yaml is the whole lambda. It reads the gateway's
+  // schema when its pod starts - redeploy it after a schema change.
+  { name: 'mcp', dir: 'apps/mcp' },
   // Parcel inlines these into the bundle (apps/frontend environment.ts).
   {
     name: 'web',
     dir: 'apps/frontend',
-    env: { GRAPH_URL: GATEWAY_URL, GRAPH_WS_URL: SUBSCRIPTIONS_URL },
+    env: {
+      NODE_ENV: 'production',
+      ...WEB,
+      GRAPH_URL: GATEWAY_URL,
+      GRAPH_WS_URL: SUBSCRIPTIONS_URL,
+      MCP_URL,
+    },
   },
 ];
 
@@ -115,6 +133,22 @@ function environmentBlock(dir) {
   return env;
 }
 
+/**
+ * The row of `name` in a gcli list (`environment:list`, `lambda:list`).
+ * gcli prints a table (older versions printed quoted values): a row matches
+ * when one of its cells IS the name - never a substring (`web` in `webhook`).
+ */
+function rowOf(listing, name) {
+  return listing
+    .split('\n')
+    .find((line) =>
+      line
+        .split(/\s+/)
+        .map((cell) => cell.replace(/^['"]|['"]$/g, ''))
+        .includes(name),
+    );
+}
+
 const ensured = new Set();
 function ensureEnvironment(dir) {
   const env = environmentBlock(dir);
@@ -123,14 +157,11 @@ function ensureEnvironment(dir) {
     .map(([k, v]) => `--${k} ${JSON.stringify(v)}`)
     .join(' ');
   const listed = run(`${GCLI} environment:list`, { capture: true });
-  const row = listed.split('\n').find((l) => l.includes(`'${env.name}'`));
+  const row = rowOf(listed, env.name);
   if (!row) {
     run(`${GCLI} environment:create ${flags}`, { capture: true });
     console.log(`  environment ${env.name}: created`);
-  } else if (
-    !row.includes(`'${env.image}'`) ||
-    !row.includes(`'${env.builder}'`)
-  ) {
+  } else if (!row.includes(env.image) || !row.includes(env.builder)) {
     // The yaml changed the runtime: apply it before deploying onto it.
     run(`${GCLI} environment:update ${flags}`, { capture: true });
     console.log(`  environment ${env.name}: updated to the yaml`);
@@ -164,6 +195,9 @@ async function waitForBuild(name) {
 }
 
 async function main() {
+  // ALWAYS: this repo deploys into its own project, whatever was used last.
+  run(`${GCLI} project:use ${PROJECT_ID}`, { capture: true });
+  console.log(`project: ${PROJECT_ID}`);
   // The apps import the built shared package.
   run('npm run build:shared');
   const lambdas = run(`${GCLI} lambda:list`, { capture: true });
@@ -172,7 +206,7 @@ async function main() {
     const cwd = join(ROOT, t.dir);
     ensureEnvironment(t.dir);
     run('npm run build', { cwd, env: t.env });
-    const exists = lambdas.includes(`'${t.name}'`);
+    const exists = !!rowOf(lambdas, t.name);
     const out = run(`${GCLI} lambda:${exists ? 'update' : 'create'}`, {
       cwd,
       env: t.env,
@@ -189,6 +223,7 @@ async function main() {
   }
   console.log(`\nDeployed. API (gateway): ${GATEWAY_URL}`);
   console.log(`Subscriptions (WebSocket): ${SUBSCRIPTIONS_URL}`);
+  console.log(`MCP server (AI assistants): ${MCP_URL}`);
   console.log(
     `Smoke test: curl -s -X POST ${GATEWAY_URL} -H 'content-type: application/json' -d '{"query":"{ viewer { role } }"}'`,
   );

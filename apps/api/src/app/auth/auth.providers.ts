@@ -5,6 +5,7 @@ import {
   RESOLVER_HOOK,
 } from '@gapi/core';
 import type { Request } from '@hapi/hapi';
+import { message } from '@starter/shared';
 import { firstValueFrom } from 'rxjs';
 
 import { ENVIRONMENT } from '@app/app.constants';
@@ -35,6 +36,7 @@ export const authProviders = [
       const field = resolver.method_name as never;
       const action = resolver.method_type as never;
       resolver.resolve = async function (root, args, context, info, ...rest) {
+        const user = (context as GraphqlContext)?.user;
         // The public subscriptions lambda answers nothing but subscriptions
         // (and the runtime's `status` health check).
         if (
@@ -42,14 +44,16 @@ export const authProviders = [
           resolver.method_type !== 'subscription' &&
           resolver.method_name !== 'status'
         ) {
-          throw Boom.forbidden('Subscriptions only');
+          throw Boom.forbidden(
+            message(user?.lang ?? 'en', 'error.subscriptions-only'),
+          );
         }
-        const role = (context as GraphqlContext)?.user?.type ?? 'GUEST';
+        const role = user?.type ?? 'GUEST';
         const allowed = await ac.validate(role, action, field)(args, context);
         if (!allowed) {
           throw role === 'GUEST'
-            ? Boom.unauthorized('Sign in required')
-            : Boom.forbidden('Not allowed');
+            ? Boom.unauthorized(message(user?.lang ?? 'en', 'error.sign-in'))
+            : Boom.forbidden(message(user?.lang ?? 'en', 'error.not-allowed'));
         }
         return resolve(root, args, context, info, ...rest);
       };

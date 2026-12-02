@@ -1,15 +1,14 @@
 import { ApiServer, asUser, startApi } from './support/api-server';
+import { CREATE_TODO, people, SET_DONE, uid } from './support/scenario';
 import { connectSocket, settle } from './support/subscription-client';
 import { startTokenIssuer, TokenIssuer } from './support/token-issuer';
 
-const NOTE_EVENTS =
-  'subscription { noteEvents { type noteId note { title } } }';
-const CREATE = `mutation ($input: NoteInput!) { createNote(input: $input) { id } }`;
-const DELETE = 'mutation ($id: String!) { deleteNote(id: $id) }';
+const RECEIVED = 'subscription { notificationReceived { type subject read } }';
+const CHANGED = 'subscription { todoChanged { deleted todo { title done } } }';
 
 /**
- * Subscriptions end to end, with REAL signed tokens (support/token-issuer.ts)
- * over a real WebSocket.
+ * Live notifications end to end, with REAL signed tokens
+ * (support/token-issuer.ts) over a real WebSocket.
  */
 describe('subscriptions', () => {
   let issuer: TokenIssuer;
@@ -25,51 +24,54 @@ describe('subscriptions', () => {
     });
     afterAll(() => api?.stop());
 
-    it('delivers a user’s own note events, live', async () => {
-      const ada = await issuer.bearer('ada');
-      const socket = await connectSocket(api.wsUrl, ada.authorization);
-      const events = socket.subscribe(NOTE_EVENTS);
+    it("a todo change reaches the person's other devices - and nobody else", async () => {
+      const as = people(api, issuer);
+      const [ada, bob] = [uid('ada'), uid('bob')];
+      const socketOf = async (who: string) =>
+        connectSocket(api.wsUrl, (await issuer.bearer(who)).authorization);
+      const adaPhone = await socketOf(ada);
+      const bobPhone = await socketOf(bob);
+      const forAda = adaPhone.subscribe(CHANGED);
+      const forBob = bobPhone.subscribe(CHANGED);
       await settle();
 
-      const created = await api.graphql<{ createNote: { id: string } }>(
-        CREATE,
-        { input: { title: 'Payroll' } },
-        ada,
+      const { createTodo } = await as(ada)<{ createTodo: { id: string } }>(
+        CREATE_TODO,
+        { input: { title: 'Renew the domain' } },
       );
-      const id = created.data!.createNote.id;
-      expect(await events.next()).toEqual({
+      expect(await forAda.next()).toEqual({
         data: {
-          noteEvents: {
-            type: 'CREATED',
-            noteId: id,
-            note: { title: 'Payroll' },
+          todoChanged: {
+            deleted: false,
+            todo: { title: 'Renew the domain', done: false },
           },
         },
       });
-
-      await api.graphql(DELETE, { id }, ada);
-      expect(await events.next()).toEqual({
-        data: { noteEvents: { type: 'DELETED', noteId: id, note: null } },
+      await as(ada)(SET_DONE, { id: createTodo.id, done: true });
+      expect((await forAda.next()).data).toMatchObject({
+        todoChanged: { todo: { done: true } },
       });
-      socket.close();
+      await settle(300);
+      expect(forBob.received).toEqual([]);
+      adaPhone.close();
+      bobPhone.close();
     });
 
-    it('never delivers another user’s events', async () => {
-      const linus = await connectSocket(
+    it('a notification arrives live in the bell of the person it is for', async () => {
+      const ada = uid('ada');
+      const socket = await connectSocket(
         api.wsUrl,
-        (await issuer.bearer('linus')).authorization,
+        (await issuer.bearer(ada)).authorization,
       );
-      const events = linus.subscribe(NOTE_EVENTS);
+      const bell = socket.subscribe(RECEIVED);
       await settle();
-
-      await api.graphql(
-        CREATE,
-        { input: { title: 'private' } },
-        await issuer.bearer('ada'),
-      );
-      await settle(400);
-      expect(events.received).toEqual([]);
-      linus.close();
+      await people(api, issuer)(ada)('mutation { sendTestNotification }');
+      expect(await bell.next()).toEqual({
+        data: {
+          notificationReceived: { type: 'TEST', subject: null, read: false },
+        },
+      });
+      socket.close();
     });
 
     it.each([
@@ -77,7 +79,7 @@ describe('subscriptions', () => {
       ['a token that is not a JWT', 'Bearer not-a-jwt'],
     ])('refuses to subscribe with %s', async (_name, authorization) => {
       const socket = await connectSocket(api.wsUrl, authorization);
-      const result = await socket.subscribe(NOTE_EVENTS).next();
+      const result = await socket.subscribe(RECEIVED).next();
       expect(result.errors?.[0].message).toBe('Sign in required');
       socket.close();
     });
@@ -88,20 +90,9 @@ describe('subscriptions', () => {
     ])('refuses a token that is %s', async (_name, claims) => {
       const token = await issuer.token('ada', claims);
       const socket = await connectSocket(api.wsUrl, `Bearer ${token}`);
-      const result = await socket.subscribe(NOTE_EVENTS).next();
+      const result = await socket.subscribe(RECEIVED).next();
       expect(result.errors?.[0].message).toBe('Sign in required');
       socket.close();
-    });
-
-    it('turns a valid token into a USER over HTTP too', async () => {
-      const result = await api.graphql(
-        '{ viewer { id role email } }',
-        {},
-        await issuer.bearer('ada'),
-      );
-      expect(result.data).toEqual({
-        viewer: { id: 'ada', role: 'USER', email: 'ada@example.com' },
-      });
     });
   });
 
@@ -126,7 +117,7 @@ describe('subscriptions', () => {
         api.wsUrl,
         (await issuer.bearer('ada')).authorization,
       );
-      const events = socket.subscribe(NOTE_EVENTS);
+      const events = socket.subscribe(RECEIVED);
       await settle(400);
       expect(events.received).toEqual([]); // subscribed, nothing refused
       socket.close();
@@ -135,7 +126,7 @@ describe('subscriptions', () => {
     it('never trusts a `user` connection param', async () => {
       const socket = await connectSocket(api.wsUrl);
       // what a forged client would try: the gateway's header as a param
-      const events = socket.subscribe(NOTE_EVENTS, asUser('ada'));
+      const events = socket.subscribe(RECEIVED, asUser('ada'));
       expect((await events.next()).errors?.[0].message).toBe(
         'Sign in required',
       );
@@ -147,54 +138,14 @@ describe('subscriptions', () => {
         api.wsUrl,
         (await issuer.bearer('ada')).authorization,
       );
-      const query = await socket.subscribe('{ notes { id } }').next();
+      const query = await socket
+        .subscribe('{ notifications { unread } }')
+        .next();
       expect(query.errors?.[0].message).toBe('Subscriptions only');
-      socket.close();
-    });
-  });
-
-  /**
-   * The deployed shape: `api` publishes, `api-subscriptions` delivers, NATS
-   * in between. Needs a NATS server, so it runs only when asked:
-   *   E2E_NATS_URI=nats://localhost:4222 npm run e2e:api
-   */
-  const nats = process.env.E2E_NATS_URI;
-  (nats ? describe : describe.skip)('two lambdas over NATS', () => {
-    let api: ApiServer;
-    let subscriptions: ApiServer;
-    beforeAll(async () => {
-      const env = { ...issuer.env, PUBSUB: 'nats', NATS_SERVER_URI: nats! };
-      [api, subscriptions] = await Promise.all([
-        startApi('api', env),
-        startApi('subscriptions', env),
-      ]);
-    });
-    afterAll(() => Promise.all([api?.stop(), subscriptions?.stop()]));
-
-    it('an event published by `api` reaches a socket on `api-subscriptions`', async () => {
-      const uid = `ada-${Date.now()}`;
-      const socket = await connectSocket(
-        subscriptions.wsUrl,
-        (await issuer.bearer(uid)).authorization,
-      );
-      const events = socket.subscribe(NOTE_EVENTS);
-      await settle(500);
-
-      // the gateway's call to the private subgraph
-      const created = await api.graphql<{ createNote: { id: string } }>(
-        CREATE,
-        { input: { title: 'over NATS' } },
-        asUser(uid),
-      );
-      expect(await events.next()).toEqual({
-        data: {
-          noteEvents: {
-            type: 'CREATED',
-            noteId: created.data!.createNote.id,
-            note: { title: 'over NATS' },
-          },
-        },
-      });
+      const mutation = await socket
+        .subscribe('mutation { markAllNotificationsRead }')
+        .next();
+      expect(mutation.errors?.[0].message).toBe('Subscriptions only');
       socket.close();
     });
   });

@@ -1,97 +1,48 @@
 import { Page, Route, WebSocketRoute } from '@playwright/test';
+import { FieldNode, OperationDefinitionNode, parse, ValueNode } from 'graphql';
+
+import { accountResolvers } from './mocks/account';
+import { notificationsResolvers } from './mocks/notifications';
+import { makeMockState, MockState } from './mocks/state';
+import { todosResolvers } from './mocks/todos';
+
+export * from './mocks/factories';
+export * from './mocks/notifications';
+export * from './mocks/state';
+export * from './mocks/todos';
 
 /**
- * GraphQL mocked per test: an in-memory state, a factory and an installer.
+ * GraphQL mocked per test: an in-memory state (`makeMockState`), resolvers
+ * per ROOT FIELD (`e2e/support/mocks/<domain>.ts`) and this installer.
  * The browser, the dev server and the app are real; only the API is not - so
  * a spec needs no backend, no database and no sign-in, and it can assert the
  * EXACT payload the page sent (`state.calls`).
  *
+ * The mock reads the request's document, so it answers a single document
+ * and a combined one (`ApiProvider.readAll` - aliased root fields) alike.
+ *
  * Rules that save hours:
- * - match the OPERATION NAME inside the `.graphql` document (`query Notes`),
- *   not the file name;
+ * - a root field without a resolver FAILS the test - it never falls through
+ *   to a real API. A new field: add it to `mocks/<domain>.ts`;
  * - return every field the document selects (null included) with its
- *   `__typename`, or Apollo drops the result;
- * - an operation the mock does not know FAILS the test - it never falls
- *   through to a real API;
+ *   `__typename`, or Apollo drops the result: build data with the factories
+ *   (`mocks/factories.ts`), never by hand;
+ * - `state.calls` lists every MUTATION sent, by operation name;
+ * - `fail: { CreateTodo: 'message' }` (operation name or field name)
+ *   makes the API refuse;
  * - subscriptions are mocked too (the WebSocket): `state.subscriptions`
  *   lists the open ones, `state.push(name, data)` delivers an event.
  */
-export interface MockNote {
-  id: string;
-  title: string;
-  body: string;
-  createdAt: string;
-}
+export type Resolver = (
+  args: Record<string, unknown>,
+  state: MockState,
+) => unknown;
 
-export interface MockViewer {
-  id: string;
-  role: 'GUEST' | 'USER' | 'ADMIN';
-  email: string | null;
-  name: string | null;
-  picture: string | null;
-}
-
-export interface MockState {
-  viewer: MockViewer;
-  notes: MockNote[];
-  /** Every mutation the page sent, in order. */
-  calls: { operationName: string; variables: Record<string, unknown> }[];
-  /** Every operation name the page sent (queries too). */
-  operations: string[];
-  /** operation name -> the error message the API answers with. */
-  fail: Record<string, string>;
-  /** Subscriptions the page has open, by operation name (`NoteEvents`). */
-  subscriptions: string[];
-  /**
-   * Push an event to every open subscription of `operationName` - what the
-   * server does when something happens elsewhere. `data` is the payload's
-   * `data` (`{ noteEvents: {...} }`, with `__typename`s).
-   */
-  push(operationName: string, data: object): void;
-}
-
-/** A `NoteEvents` payload, as the API sends it. */
-export const noteEvent = (
-  type: 'CREATED' | 'DELETED',
-  note: MockNote,
-): object => ({
-  noteEvents: {
-    __typename: 'NoteEvent',
-    type,
-    noteId: note.id,
-    note: type === 'CREATED' ? { __typename: 'Note', ...note } : null,
-  },
-});
-
-export const GUEST: MockViewer = {
-  id: 'guest',
-  role: 'GUEST',
-  email: null,
-  name: null,
-  picture: null,
+const RESOLVERS: Record<string, Resolver> = {
+  ...accountResolvers,
+  ...todosResolvers,
+  ...notificationsResolvers,
 };
-
-export const ADA: MockViewer = {
-  id: 'ada',
-  role: 'USER',
-  email: 'ada@example.com',
-  name: 'Ada Lovelace',
-  picture: null,
-};
-
-export const makeMockState = (o: Partial<MockState> = {}): MockState => ({
-  viewer: ADA,
-  notes: [],
-  calls: [],
-  operations: [],
-  fail: {},
-  subscriptions: [],
-  // replaced by installGraphQLMock
-  push: () => {
-    throw new Error('installGraphQLMock(page, state) first');
-  },
-  ...o,
-});
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -99,7 +50,30 @@ const CORS = {
   'access-control-allow-methods': 'POST, GET, OPTIONS',
 };
 
-export async function installGraphQLMock(page: Page, state: MockState) {
+function valueOf(node: ValueNode, variables: Record<string, unknown>): unknown {
+  switch (node.kind) {
+    case 'Variable':
+      return variables[node.name.value];
+    case 'NullValue':
+      return null;
+    case 'ListValue':
+      return node.values.map((v) => valueOf(v, variables));
+    case 'ObjectValue':
+      return Object.fromEntries(
+        node.fields.map((f) => [f.name.value, valueOf(f.value, variables)]),
+      );
+    case 'IntValue':
+    case 'FloatValue':
+      return Number(node.value);
+    default:
+      return node.value;
+  }
+}
+
+export async function installGraphQLMock(
+  page: Page,
+  state: MockState = makeMockState(),
+) {
   await installSubscriptionMock(page, state);
   await page.route('**/graphql', async (route: Route) => {
     const request = route.request();
@@ -109,55 +83,54 @@ export async function installGraphQLMock(page: Page, state: MockState) {
     }
     const body = request.postDataJSON() as {
       operationName?: string;
+      query?: string;
       variables?: Record<string, unknown>;
     } | null;
-    const op = body?.operationName ?? '';
+    const name = body?.operationName ?? '';
     const variables = body?.variables ?? {};
-    state.operations.push(op);
+    state.operations.push(name);
+    state.langs.push(request.headers()['x-lang'] ?? '');
 
     const json = (payload: object) =>
       route.fulfill({ status: 200, headers: CORS, json: payload });
-    const data = (d: object) => json({ data: d });
-    if (state.fail[op]) {
-      return json({ data: null, errors: [{ message: state.fail[op] }] });
-    }
+    const refuse = (message: string) =>
+      json({ data: null, errors: [{ message }] });
 
-    switch (op) {
-      case 'Viewer':
-        return data({ viewer: { __typename: 'Viewer', ...state.viewer } });
-      case 'Notes':
-        return data({
-          notes: state.notes.map((n) => ({ __typename: 'Note', ...n })),
-        });
-      case 'CreateNote': {
-        state.calls.push({ operationName: op, variables });
-        const input = variables.input as { title: string; body?: string };
-        const note: MockNote = {
-          id: `n${state.notes.length + 1}`,
-          title: input.title,
-          body: input.body ?? '',
-          createdAt: '2026-01-15T10:00:00.000Z',
-        };
-        state.notes.unshift(note);
-        return data({ createNote: { __typename: 'Note', ...note } });
-      }
-      case 'DeleteNote':
-        state.calls.push({ operationName: op, variables });
-        state.notes = state.notes.filter((n) => n.id !== variables.id);
-        return data({ deleteNote: true });
-      default:
-        return json({
-          data: null,
-          errors: [{ message: `e2e mock: unknown operation "${op}"` }],
-        });
+    const operation = parse(body?.query ?? '').definitions.find(
+      (d): d is OperationDefinitionNode => d.kind === 'OperationDefinition',
+    );
+    if (!operation) return refuse('e2e mock: no operation in the request');
+    if (operation.operation === 'mutation') {
+      state.calls.push({ operationName: name, variables });
     }
+    if (state.fail[name]) return refuse(state.fail[name]);
+
+    const data: Record<string, unknown> = {};
+    for (const selection of operation.selectionSet.selections) {
+      const field = selection as FieldNode;
+      const fieldName = field.name.value;
+      const resolver = RESOLVERS[fieldName];
+      if (!resolver) {
+        return refuse(`e2e mock: no resolver for "${fieldName}" (${name})`);
+      }
+      if (state.fail[fieldName]) return refuse(state.fail[fieldName]);
+      const args = Object.fromEntries(
+        (field.arguments ?? []).map((a) => [
+          a.name.value,
+          valueOf(a.value, variables),
+        ]),
+      );
+      data[field.alias?.value ?? fieldName] = resolver(args, state);
+    }
+    return json({ data });
   });
 }
 
 /**
- * The WebSocket half (any URL ending in /subscriptions): speaks the protocol of the app's
- * Apollo client (subscriptions-transport-ws) - acknowledge the connection,
- * remember each `start`, and let the test push events with `state.push`.
+ * The WebSocket half (any URL ending in /subscriptions): speaks the protocol
+ * of the app's Apollo client (subscriptions-transport-ws) - acknowledge the
+ * connection, remember each `start`, and let the test push events with
+ * `state.push`.
  */
 async function installSubscriptionMock(page: Page, state: MockState) {
   const open: { ws: WebSocketRoute; id: string; operationName: string }[] = [];
@@ -167,9 +140,26 @@ async function installSubscriptionMock(page: Page, state: MockState) {
     }
   };
   await page.routeWebSocket('**/subscriptions', (ws) => {
+    let refused = false;
     ws.onMessage((raw) => {
+      // a refused socket is dead: what the client still sends on it is lost
+      if (refused) return;
       const message = JSON.parse(String(raw));
       if (message.type === 'connection_init') {
+        state.socketInits.push(message.payload ?? {});
+        state.socketInitAt.push(state.operations.length);
+        if (state.refuseSockets > 0) {
+          // what the subscriptions lambda answers an expired token
+          state.refuseSockets--;
+          refused = true;
+          ws.send(
+            JSON.stringify({
+              type: 'connection_error',
+              payload: { message: 'You are not authorized' },
+            }),
+          );
+          return ws.close();
+        }
         return ws.send(JSON.stringify({ type: 'connection_ack' }));
       }
       if (message.type === 'start') {

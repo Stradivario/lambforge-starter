@@ -40,6 +40,39 @@ describe('gateway auth function', () => {
     expect(out).toEqual({});
   });
 
+  it('forwards the language the caller reads', async () => {
+    expect(await load()(ctx({ 'x-lang': 'bg' }))).toEqual({ 'x-lang': 'bg' });
+    expect(await load()(ctx({ 'accept-language': 'en-GB,en;q=0.9' }))).toEqual({
+      'x-lang': 'en-GB',
+    });
+    // never a value that is not a language code
+    expect(await load()(ctx({ 'x-lang': 'bg\r\nuser: x' }))).toEqual({});
+  });
+
+  it('passes on the mark of the MCP runtime, and only that value', async () => {
+    expect(await load()(ctx({ 'x-lambforge-via': 'mcp' }))).toEqual({
+      'x-lambforge-via': 'mcp',
+    });
+    expect(await load()(ctx({ 'x-lambforge-via': 'browser' }))).toEqual({});
+  });
+
+  it('the scheduler is SYSTEM only with the key of the secret', async () => {
+    const getSecret = (async () => ({ SERVICE_KEY: 'right-key' })) as never;
+    const call = (key: string) =>
+      load()({ request: { headers: { 'x-service-key': key } }, getSecret });
+    expect(await call('right-key')).toEqual({
+      user: JSON.stringify({ system: true }),
+    });
+    expect(await call('wrong-key')).toEqual({});
+    expect(await call('right-ke')).toEqual({});
+    // no key configured: nobody is SYSTEM, whatever is sent
+    const none = load()({
+      request: { headers: { 'x-service-key': 'anything' } },
+      getSecret: (async () => ({})) as never,
+    });
+    expect(await none).toEqual({});
+  });
+
   it('reads the environment secret once per pod; a failing read falls back', async () => {
     const auth = load();
     const getSecret = jest.fn().mockRejectedValue(new Error('not mounted'));

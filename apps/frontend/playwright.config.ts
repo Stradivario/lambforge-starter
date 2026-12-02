@@ -7,7 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
  * the built bundle (apps/api/e2e, Jest).
  *
  * `npm run e2e:frontend` starts Parcel by itself, or reuses the one already
- * running on :1234. One area: `npx nx e2e frontend -- notes.spec.ts
+ * running on :1234. One area: `npx nx e2e frontend -- todos.spec.ts
  * --project=desktop`. Failures leave a trace in test-results/
  * (`npx playwright show-trace <trace.zip>`).
  */
@@ -31,7 +31,7 @@ export default defineConfig({
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {
-        command: `npx parcel ./src/index.html --port ${PORT}`,
+        command: `npx parcel ./src/index.html --port ${PORT} --dist-dir .dev-dist`,
         url: baseURL,
         reuseExistingServer: true,
         timeout: 120_000,

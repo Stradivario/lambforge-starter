@@ -10,13 +10,17 @@
  * securetoken keys - no service account, no database - and forward:
  *   user          JSON identity { user_id, email, email_verified, name, picture }
  *                 (only for a valid token; apps/api maps it to USER / ADMIN -
- *                 src/app/auth/auth-context.ts, keep the two in sync)
- *   authorization the original header.
+ *                 src/app/auth/auth-context.ts, keep the two in sync), or
+ *                 { system: true } for the scheduler lambda, which proves
+ *                 itself with the `x-service-key` header (secret SERVICE_KEY)
+ *   authorization the original header
+ *   x-lang        the language the caller reads (the API answers in it).
  * No / invalid token -> no `user` header -> the API treats the caller as GUEST.
  *
  * Subscriptions are NOT proxied (the runtime runs without them): a client
  * keeps its WebSocket on a public subscriptions lambda.
  */
+import { timingSafeEqual } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { defer, firstValueFrom, Observable, of } from 'rxjs';
 import { catchError, map, shareReplay, switchMap } from 'rxjs/operators';
@@ -30,7 +34,12 @@ export interface FederationContext {
   getSecret?: <T = Record<string, string>>(name: string) => Promise<T>;
 }
 
-export type ForwardedHeaders = { user?: string; authorization?: string };
+export type ForwardedHeaders = {
+  user?: string;
+  authorization?: string;
+  'x-lang'?: string;
+  'x-lambforge-via'?: string;
+};
 
 /** Default: the Lambforge platform's accounts project (see apps/api auth.config.ts). */
 const DEFAULT_PROJECT_ID =
@@ -43,21 +52,43 @@ const JWKS = createRemoteJWKSet(
   ),
 );
 
+interface Settings {
+  /** The Firebase project whose tokens we accept. */
+  projectId: string;
+  /** What the scheduler sends as `x-service-key`; empty = nobody is SYSTEM. */
+  serviceKey: string;
+}
+
 /**
- * The Firebase project whose tokens we accept. The federation runtime does
- * not copy secrets into process.env, so the `environment` secret is read ONCE
- * per pod (a missing secret or key falls back to the default).
+ * The federation runtime does not copy secrets into process.env, so the
+ * `environment` secret is read ONCE per pod (a missing secret or key falls
+ * back to the defaults: the platform's accounts project, no scheduler).
  */
-let projectId$: Observable<string> | null = null;
-function firebaseProjectId(context: FederationContext): Observable<string> {
-  projectId$ ??= defer(
+let settings$: Observable<Settings> | null = null;
+function settings(context: FederationContext): Observable<Settings> {
+  const defaults: Settings = {
+    projectId: DEFAULT_PROJECT_ID,
+    serviceKey: process.env.SERVICE_KEY ?? '',
+  };
+  settings$ ??= defer(
     () => context.getSecret?.('environment') ?? Promise.resolve(null),
   ).pipe(
-    map((env) => env?.FIREBASE_PROJECT_ID?.trim() || DEFAULT_PROJECT_ID),
-    catchError(() => of(DEFAULT_PROJECT_ID)),
+    map((env) => ({
+      projectId: env?.FIREBASE_PROJECT_ID?.trim() || defaults.projectId,
+      serviceKey: env?.SERVICE_KEY?.trim() || defaults.serviceKey,
+    })),
+    catchError(() => of(defaults)),
     shareReplay(1),
   );
-  return projectId$;
+  return settings$;
+}
+
+/** Equal, without telling an attacker how many characters matched. */
+function sameKey(sent: string, expected: string): boolean {
+  if (!sent || !expected) return false;
+  const a = Buffer.from(sent);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function header(
@@ -97,19 +128,50 @@ export function verifyToken(
   );
 }
 
+/** `x-lang` if the app sent one, else the browser's first language. */
+function language(headers: FederationContext['request']['headers']) {
+  const lang = header(headers, 'x-lang') || header(headers, 'accept-language');
+  // a header value we pass on: letters and dashes only
+  const code = lang.split(',')[0].trim().slice(0, 5);
+  return /^[A-Za-z-]+$/.test(code) ? { 'x-lang': code } : {};
+}
+
+/**
+ * The MCP runtime stamps `x-lambforge-via: mcp` on everything an AI
+ * assistant sends. Passed on, so a service can keep something for people
+ * only (`user.via === 'mcp'` -> `error.people-only`, skill `mcp-server`).
+ */
+function via(headers: FederationContext['request']['headers']) {
+  return header(headers, 'x-lambforge-via') === 'mcp'
+    ? { 'x-lambforge-via': 'mcp' }
+    : {};
+}
+
 export function forwardedHeaders(
   context: FederationContext,
 ): Observable<ForwardedHeaders> {
-  const authorization = header(context.request.headers, 'authorization');
+  const { headers } = context.request;
+  const authorization = header(headers, 'authorization');
   const token = authorization.replace(/^Bearer\s+/i, '').trim();
-  if (!token || token === 'undefined' || token === 'null') {
-    return of(authorization ? { authorization } : {});
+  const serviceKey = header(headers, 'x-service-key');
+  const lang = { ...language(headers), ...via(headers) };
+  const hasToken = !!token && token !== 'undefined' && token !== 'null';
+  if (!hasToken && !serviceKey) {
+    return of({ ...(authorization ? { authorization } : {}), ...lang });
   }
-  return firebaseProjectId(context).pipe(
-    switchMap((projectId) => verifyToken(token, projectId)),
+  return settings(context).pipe(
+    switchMap(({ projectId, serviceKey: expected }) =>
+      // the scheduler: no person, one permission (apps/api permissions/system)
+      sameKey(serviceKey, expected)
+        ? of({ system: true } as Record<string, unknown>)
+        : hasToken
+          ? verifyToken(token, projectId)
+          : of(null),
+    ),
     map((user) => ({
       ...(user ? { user: JSON.stringify(user) } : {}),
-      authorization,
+      ...(authorization ? { authorization } : {}),
+      ...lang,
     })),
   );
 }

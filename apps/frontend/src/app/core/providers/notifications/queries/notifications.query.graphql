@@ -1,0 +1,8 @@
+query Notifications($limit: Int, $unreadOnly: Boolean) {
+  notifications(limit: $limit, unreadOnly: $unreadOnly) {
+    unread
+    items {
+      ...NotificationFragment
+    }
+  }
+}

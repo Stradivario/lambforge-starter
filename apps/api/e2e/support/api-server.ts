@@ -20,10 +20,12 @@ const DIST = join(__dirname, '..', '..', 'dist');
 
 /**
  * Which built entry to run (lambforge.yaml explains the modes):
- *   api           - what lambda `api` runs: trusts the `user` header (what
- *                   the gateway forwards)
- *   subscriptions - what lambda `api-subscriptions` runs: WebSocket only
- *   local         - `gcli start`: HTTP + WebSocket, verifies Bearer tokens
+ *   api           - what the private `api` lambda runs: every domain,
+ *                   trusting the `user` header (what the gateway forwards)
+ *   subscriptions - what lambda `subscriptions` runs: WebSocket only
+ *   local         - `gcli start`: every domain, HTTP + WebSocket, verifies
+ *                   Bearer tokens. With in-memory persistence a flow that
+ *                   crosses domains runs here (one process = one memory).
  */
 export type Entry = 'api' | 'subscriptions' | 'local';
 const BUNDLES: Record<Entry, string> = {
@@ -67,7 +69,13 @@ export const asUser = (
   id: string,
   extra: Record<string, unknown> = {},
 ): Record<string, string> => ({
-  user: JSON.stringify({ user_id: id, email: `${id}@example.com`, ...extra }),
+  user: JSON.stringify({
+    user_id: id,
+    email: `${id}@example.com`,
+    email_verified: true,
+    name: id,
+    ...extra,
+  }),
 });
 
 export async function startApi(

@@ -6,22 +6,37 @@ const mutation = { mutation: { enabled: true } };
 const subscription = { subscription: { enabled: true } };
 
 /**
- * USER: a signed-in account. Notes are scoped to their owner inside
- * NotesService (every query carries `ownerId`), so no validator is needed
- * here. A resolver that takes a tenant / company id adds one:
- *
- *   companyNotes: {
- *     query: {
- *       enabled: true,
- *       validators: [(args, context) => isMember(context.user, args.companyId)],
- *     },
- *   },
+ * USER: a signed-in account. This map only says "a signed-in person may call
+ * it". WHOSE data it is, is the service's business: every query carries the
+ * owner (`userId: user.id`), so another person's record answers "not
+ * found". A multi-tenant app adds the membership check there (skill
+ * `multi-tenancy`).
  */
 export const USER: RolePermissions = {
   ...GUEST,
-  notes: query,
-  createNote: mutation,
-  deleteNote: mutation,
-  // each socket gets only its own user's channel (notes.pubsub.controller.ts)
-  noteEvents: subscription,
+  // --- account ---
+  me: query,
+  viewer: query,
+  form: query,
+  activity: query,
+  // --- todos ---
+  todos: query,
+  todo: query,
+  createTodo: mutation,
+  updateTodo: mutation,
+  setTodoDone: mutation,
+  deleteTodo: mutation,
+  // each socket gets only its own user's channel
+  todoChanged: subscription,
+  // --- notifications ---
+  notifications: query,
+  markNotificationRead: mutation,
+  markAllNotificationsRead: mutation,
+  notificationSettings: query,
+  saveNotificationPreferences: mutation,
+  savePushSubscription: mutation,
+  deletePushSubscription: mutation,
+  sendTestNotification: mutation,
+  // each socket gets only its own user's channel
+  notificationReceived: subscription,
 };
