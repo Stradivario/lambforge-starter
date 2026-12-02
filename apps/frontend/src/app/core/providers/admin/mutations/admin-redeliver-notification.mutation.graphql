@@ -1,0 +1,15 @@
+mutation AdminRedeliverNotification($id: String!) {
+  adminRedeliverNotification(id: $id) {
+    id
+    type
+    recipients
+    status
+    attempts
+    createdAt
+    deliveredAt
+    inbox
+    email
+    push
+    error
+  }
+}

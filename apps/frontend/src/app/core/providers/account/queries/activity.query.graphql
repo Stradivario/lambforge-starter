@@ -1,0 +1,10 @@
+query Activity($limit: Int) {
+  activity(limit: $limit) {
+    id
+    at
+    actor
+    action
+    subject
+    detail
+  }
+}

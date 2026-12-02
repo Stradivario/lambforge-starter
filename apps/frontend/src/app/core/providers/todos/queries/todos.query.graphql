@@ -1,0 +1,5 @@
+query Todos($openOnly: Boolean) {
+  todos(openOnly: $openOnly) {
+    ...TodoFragment
+  }
+}

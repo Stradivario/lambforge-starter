@@ -33,6 +33,13 @@ export const AUTH_CONFIG = {
    * entry), never by hand on a public lambda.
    */
   TRUST_GATEWAY_USER_HEADER: process.env.TRUST_GATEWAY_USER_HEADER === 'true',
+  /**
+   * The key the scheduler lambda proves itself with (`x-service-key`): the
+   * caller becomes SYSTEM, which may run the daily jobs and nothing else.
+   * Empty = nobody is SYSTEM. Deployed, the gateway checks it; locally the
+   * API does.
+   */
+  SERVICE_KEY: process.env.SERVICE_KEY ?? '',
 };
 
 export function isPlatformAdmin(email?: string | null): boolean {

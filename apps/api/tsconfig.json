@@ -26,7 +26,13 @@
       "@auth": ["app/auth/index.ts"],
       "@config": ["config.ts"],
       "@database": ["app/database/index.ts"],
-      "@notes": ["app/notes/index.ts"]
+      "@audit": ["app/audit/index.ts"],
+      "@notifier": ["app/notifier/index.ts"],
+      "@account": ["app/account/index.ts"],
+      "@todos": ["app/todos/index.ts"],
+      "@admin": ["app/admin/index.ts"],
+      "@forms": ["app/forms/index.ts"],
+      "@notifications": ["app/notifications/index.ts"]
     },
     "lib": ["es2022", "dom", "esnext.asynciterable"],
     "types": ["node", "jest"]

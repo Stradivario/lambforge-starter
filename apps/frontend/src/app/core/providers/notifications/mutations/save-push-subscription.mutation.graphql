@@ -1,0 +1,12 @@
+mutation SavePushSubscription(
+  $subscription: PushSubscriptionInput!
+  $userAgent: String
+) {
+  savePushSubscription(subscription: $subscription, userAgent: $userAgent) {
+    id
+    label
+    createdAt
+    lastSentAt
+    lastError
+  }
+}

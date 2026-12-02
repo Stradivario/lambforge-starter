@@ -1,81 +1,116 @@
 # Sign-in, roles and permissions
 
-**Status:** live 2026-11-30 · **Feature:** `platform-auth`
+**Status:** built 2026-12-02 · **Feature:** `platform-auth` · skill
+`auth-permissions`.
 
-Users sign in with Google or email + password (Firebase Auth). The API
-knows three roles - GUEST, USER, ADMIN - and refuses every resolver that a
-role's permission map does not list. There is no user collection: identity
-is the verified Firebase ID token.
+People sign in with Google or e-mail + password (Firebase Auth; by default
+the Lambforge accounts project, so a Lambforge login works out of the box),
+including accounts with two-step verification. The API knows four roles and
+refuses every resolver a role's permission map does not list. Whose data a
+person may touch is decided in the service: every query carries
+`userId: user.id`.
 
 ## How it works
 
-1. Frontend: `SessionService` (`@core/session`) lazily loads
-   `core/auth/platform-auth.ts` (the Firebase SDK is its own bundle chunk),
-   waits for Firebase to restore the session, then asks the API `viewer` -
-   the role is the API's answer, never the client's guess. Every request
-   carries `Authorization: Bearer <ID token>` (`core/core.module.ts`).
-2. Deployed: the gateway verifies the token and forwards a JSON `user` header;
-   the private API trusts it (`src/main.api.ts` -> `modes/api.ts`).
-   Local: the API (`src/main.ts`) verifies the token itself and ignores any
-   `user` header.
-3. `ON_REQUEST_HANDLER` builds `context.user`; `RESOLVER_HOOK` checks the
-   field against the role's map (`apps/api/src/app/auth/auth.providers.ts`).
-4. WebSockets (subscriptions) never pass the gateway: the socket sends the
-   same token as a connection param and `auth/subscription-auth.ts` verifies
-   it, in every mode (`subscriptions.md`).
+1. Frontend: `SessionService` (`core/session`) lazily loads
+   `core/auth/platform-auth.ts` (the Firebase SDK is its own chunk), waits for
+   Firebase to restore the session, then asks the API `me` - the role is the
+   API's answer, never the client's guess. Every request carries
+   `Authorization: Bearer <ID token>` and `x-lang` (`core/core.module.ts`);
+   every WebSocket connect sends a fresh token as a connection param.
+2. Deployed: the gateway verifies the token and forwards a JSON `user`
+   header; the private `api` lambda trusts it (`src/main.api.ts` ->
+   `modes/api.ts` sets `TRUST_GATEWAY_USER_HEADER`). Local: the API
+   (`src/main.ts`) verifies the token itself and ignores any `user` header.
+3. `ON_REQUEST_HANDLER` builds `context.user` (`resolveUser` in
+   `auth/auth-context.ts`); `RESOLVER_HOOK` checks the field against the
+   role's map (`auth/auth.providers.ts`). A missing field = refused:
+   `Sign in required` for a GUEST, `Not allowed` otherwise.
+4. WebSockets never pass the gateway: `auth/subscription-auth.ts` verifies
+   the socket's own token, in every mode (`subscriptions.md`).
 5. `<app-shell protected>` shows the sign-in card to a GUEST - that is only
    the UI; the API is what refuses.
 
-Roles: no / invalid token = GUEST; a valid token = USER; a valid token whose
-email is **verified** and listed in `PLATFORM_ADMIN_EMAIL` = ADMIN.
+| Role | Who | Map |
+|---|---|---|
+| GUEST | no / invalid token | `permissions/guest.ts`: `status`, `_service`, `viewer` |
+| USER | a valid Firebase ID token | `permissions/user.ts`: the person's own data |
+| ADMIN | a valid token whose e-mail is VERIFIED and listed in `PLATFORM_ADMIN_EMAIL` | `permissions/admin.ts`: USER + the admin panel |
+| SYSTEM | the scheduler: `x-service-key` = `SERVICE_KEY` (checked by the gateway, or locally by the API) | `permissions/system.ts`: GUEST + `runDailyJobs` only |
+
+`context.user` = `{ id, type, email, emailVerified, name, picture, lang,
+via? }` (`app.context.ts`); `via: 'mcp'` marks an AI assistant
+(`assistant.md`). The audit map (`permissions/audit.ts`, `account.md`) is the
+other half of every mutation's entry.
+
+**Ownership.** The maps only say "a signed-in person may call it". Every
+service query carries the owner (`{ id, userId: user.id }`), so another
+person's record answers "not found". A multi-tenant app (groups of people,
+roles inside a group) adds a membership check in the service and a layer
+under the domains - it is not in the starter.
+
+**Two-step verification.** An account with a second factor (TOTP or phone)
+gets `auth/multi-factor-auth-required`; the sign-in card asks for the code
+(`secondFactors` / the resolver in `core/auth/platform-auth.ts`).
 
 ## Files
 
 - `apps/api/src/app/auth/` - `auth.config.ts`, `auth-context.ts`
-  (`resolveUser`), `firebase-token.ts`, `auth.providers.ts`,
-  `permissions/{guest,user,admin}.ts`, `viewer.controller.ts`.
-- `apps/api/src/main.ts`, `src/main.api.ts`, `src/modes/api.ts` - the two
-  entry files.
+  (`resolveUser`, `userFromGatewayHeader`), `firebase-token.ts`,
+  `auth.providers.ts`, `subscription-auth.ts`,
+  `permissions/{guest,user,admin,system,audit,index}.ts` (+ specs).
+- `apps/api/src/main.ts`, `src/main.api.ts`, `src/modes/` - the entries.
 - `apps/gateway/src/index.ts` - the edge check.
-- `apps/frontend/src/app/core/auth/`, `core/session/`,
-  `shared/components/{app-shell,sign-in}/`.
+- `apps/frontend/src/app/core/auth/` (`firebase.config.ts`,
+  `platform-auth.ts`, `auth-token.ts`), `core/session/`,
+  `shared/components/{app-shell,sign-in}/`, `core/navigation/guards.ts`.
 
 ## Config
 
 | Where | Key | Meaning |
 |---|---|---|
-| `environment` secret / `apps/api/.env` | `FIREBASE_PROJECT_ID` | project whose tokens are accepted (default: the Lambforge accounts project) |
-| same | `PLATFORM_ADMIN_EMAIL` | comma-separated admin emails |
-| same (tests only) | `FIREBASE_JWKS_URL` | where the signing keys are fetched; default Google's. The e2e suite points it at its own issuer |
+| `environment` secret / `apps/api/.env` | `FIREBASE_PROJECT_ID` | the project whose tokens are accepted (default: the Lambforge accounts project); the gateway reads the same key |
+| same | `PLATFORM_ADMIN_EMAIL` | comma-separated admin e-mails |
+| same | `SERVICE_KEY` | the scheduler's key; empty = nobody is SYSTEM |
+| tests only | `FIREBASE_JWKS_URL` | where the signing keys come from; the e2e suites point it at their own issuer |
 | frontend build env | `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID` | your own Firebase web app |
 
-The gateway reads `FIREBASE_PROJECT_ID` from the same secret. The site's host
-must be in the Firebase project's authorized domains for Google sign-in.
+Every host people open must be in the Firebase project's authorized domains,
+or sign-in answers `auth/unauthorized-domain`.
 
 ## How to test
 
-`npx nx test api` (`auth-context.spec.ts`, `permissions.spec.ts`),
-`npx nx test gateway`, `npm run e2e:api` (`auth.e2e-spec.ts`: probes pass,
-guests refused, forged `user` header ignored by the local entry, admin only
-from a verified email; `subscriptions.e2e-spec.ts`: a really signed token is
-a USER, an expired / other-project token is not), `npx nx e2e frontend -- notes.spec.ts` (the gate).
-A real sign-in is a manual check: `npm start`, open `/notes`.
+```bash
+npx nx test api -- auth permissions   # auth-context.spec, permissions.spec (what GUEST / SYSTEM reach), audit.spec
+npx nx test gateway                   # the edge: tokens, the service key, forwarded headers
+npm run e2e:api                       # auth.e2e-spec, subscriptions.e2e-spec (real signed tokens)
+npx nx e2e frontend -- shell.spec.ts  # the sign-in card, the navigation by role
+```
+
+A real sign-in is a manual check: `npm start`, open http://localhost:1234.
 
 ## How to debug
 
 Skill `auth-permissions`, table *Debug*. Log prefixes: `[auth] rejected
-token` (API, local entry), `[gateway] rejected token`.
+token` (API: local entry and sockets), `[gateway] rejected token`.
+
+| Symptom | Cause |
+|---|---|
+| `Sign in required` for a signed-in person | the field is missing from `permissions/user.ts` |
+| Everyone is a GUEST after a deploy | wrong `FIREBASE_PROJECT_ID` in the gateway's secret (`[gateway] rejected token`) |
+| Admin panel refused | e-mail not verified or not in `PLATFORM_ADMIN_EMAIL` |
+| A new field does not compile in a map | stale introspection: `npm run introspect` + `npm run build:shared` |
 
 ## Security model
 
-- Default deny: a field missing from a role map is refused.
+- Default deny: a field missing from a role's map is refused.
 - The `user` header is trusted only by the deployed entry of a PRIVATE
-  lambda. `permissions.spec.ts` pins what a GUEST can reach.
+  lambda. `permissions.spec.ts` pins what a GUEST and SYSTEM can reach.
 - Tokens are verified against Google's public keys (signature, issuer,
   audience, expiry); no service account, nothing stored.
+- ADMIN needs a verified e-mail - anyone can sign up an unverified address.
 
 ## Known limits
 
-No MFA prompt, no password reset / sign-up screen (accounts are created in
-Firebase), roles are global - a per-tenant role needs a membership model
-(skill `new-app`).
+No sign-up or password-reset screen (accounts are created in Firebase /
+the Lambforge console); roles are global.

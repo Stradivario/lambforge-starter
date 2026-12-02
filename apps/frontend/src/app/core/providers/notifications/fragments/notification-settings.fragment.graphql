@@ -1,0 +1,15 @@
+fragment NotificationSettingsFragment on NotificationSettings {
+  pushPublicKey
+  preferences {
+    category
+    email
+    push
+  }
+  devices {
+    id
+    label
+    createdAt
+    lastSentAt
+    lastError
+  }
+}

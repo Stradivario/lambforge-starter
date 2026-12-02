@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lambforge starter - offline</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #f4f1e8;
+        color: #1d2a26;
+        font: 16px/1.5 system-ui, sans-serif;
+        text-align: center;
+        padding: 24px;
+      }
+      h1 {
+        font-family: Georgia, serif;
+        font-weight: 600;
+        margin: 16px 0 6px;
+      }
+      p {
+        margin: 4px 0;
+        color: #5b6b66;
+      }
+      button {
+        margin-top: 18px;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 18px;
+        background: #0f6b5c;
+        color: #fffdf8;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg width="56" height="56" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M9 0h14a9 9 0 0 1 9 9v19a4 4 0 0 1-4 4H9a9 9 0 0 1-9-9V9a9 9 0 0 1 9-9z" fill="#0f6b5c" />
+        <path d="M10.5 8.5h3l8 15M16.4 15.2l-5.4 8.3" stroke="#fffdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="23.5" cy="9.5" r="2.2" fill="#e0a64a" />
+      </svg>
+      <h1>You are offline · Няма връзка</h1>
+      <p>Check your connection and try again.</p>
+      <p>Проверете интернет връзката и опитайте отново.</p>
+      <button onclick="location.reload()">Опитай отново · Try again</button>
+    </main>
+  </body>
+</html>

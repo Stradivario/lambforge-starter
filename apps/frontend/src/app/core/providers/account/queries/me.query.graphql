@@ -1,0 +1,13 @@
+query Me {
+  me {
+    viewer {
+      id
+      role
+      email
+      emailVerified
+      name
+      picture
+    }
+    firstSeenAt
+  }
+}

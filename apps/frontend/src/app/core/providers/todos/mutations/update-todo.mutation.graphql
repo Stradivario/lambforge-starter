@@ -1,0 +1,5 @@
+mutation UpdateTodo($id: String!, $input: TodoUpdateInput!) {
+  updateTodo(id: $id, input: $input) {
+    ...TodoFragment
+  }
+}

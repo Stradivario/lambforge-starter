@@ -11,7 +11,7 @@ import type { IMutation, IQuery, ISubscription } from '@introspection/index';
 
 /**
  * Typed reads and writes of the app's documents. Callers (store effects)
- * name the document they need - `this.api.read('notes.query.graphql')` - so
+ * name the document they need - `this.api.read('todos.query.graphql', { openOnly: true })` - so
  * searching a document's name finds every place it is used. No thin
  * per-document wrapper methods, never a hand-rolled `fetch`.
  *
@@ -84,6 +84,17 @@ export class ApiProvider extends BaseGraphqlService {
     variables?: Record<string, unknown>,
   ): Observable<ISubscription> {
     return this.subscribe({ query, variables }).pipe(map(({ data }) => data));
+  }
+
+  /**
+   * Every time the socket is back after a loss (the client reconnects by
+   * itself; events published meanwhile were not delivered).
+   */
+  reconnected(): Observable<void> {
+    return new Observable<void>((subscriber) => {
+      const off = this.socket.onReconnected(() => subscriber.next());
+      return () => off();
+    });
   }
 
   /**

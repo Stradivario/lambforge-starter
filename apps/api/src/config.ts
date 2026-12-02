@@ -43,6 +43,12 @@ export const LambforgeConfig = {
             'Pragma',
             'Cache-Control',
             'authorization',
+            // what the web app and the scheduler send (auth-context.ts):
+            // a header missing here fails the browser's preflight, and
+            // then EVERY request of the page - the user looks signed out
+            'x-lang',
+            'x-service-key',
+            'x-lambforge-via',
           ],
         },
       },

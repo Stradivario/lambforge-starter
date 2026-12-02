@@ -14,6 +14,7 @@
     "e2e": "npx nx run-many -t e2e --parallel=1",
     "e2e:api": "npx nx e2e api",
     "e2e:frontend": "npx nx e2e frontend",
+    "e2e:live": "npx nx run frontend:e2e-live",
     "introspect": "npx nx run-many -t introspect --parallel=1",
     "changelog": "node scripts/changelog.mjs",
     "deploy": "node scripts/deploy-lambdas.mjs",
@@ -33,6 +34,8 @@
   "devDependencies": {
     "@gapi/gcli": "^1.8.287",
     "@nx/js": "22.7.0",
+    "@parcel/packager-raw-url": "^2.16.4",
+    "@parcel/transformer-webmanifest": "^2.16.4",
     "@playwright/test": "1.60.0",
     "@swc-node/register": "1.11.1",
     "@swc/core": "1.15.8",

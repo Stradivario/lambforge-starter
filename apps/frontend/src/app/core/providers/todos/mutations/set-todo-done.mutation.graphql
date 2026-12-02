@@ -1,0 +1,5 @@
+mutation SetTodoDone($id: String!, $done: Boolean!) {
+  setTodoDone(id: $id, done: $done) {
+    ...TodoFragment
+  }
+}

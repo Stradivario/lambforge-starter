@@ -4,7 +4,13 @@
 module.exports = {
   '@auth': 'app/auth',
   '@database': 'app/database',
-  '@notes': 'app/notes',
+  '@audit': 'app/audit',
+  '@notifier': 'app/notifier',
+  '@account': 'app/account',
+  '@todos': 'app/todos',
+  '@notifications': 'app/notifications',
+  '@admin': 'app/admin',
+  '@forms': 'app/forms',
   '@app': 'app',
   '@config': 'config.ts',
 };

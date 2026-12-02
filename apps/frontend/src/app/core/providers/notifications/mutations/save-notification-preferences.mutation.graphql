@@ -1,0 +1,7 @@
+mutation SaveNotificationPreferences(
+  $preferences: [NotificationPreferenceInput!]!
+) {
+  saveNotificationPreferences(preferences: $preferences) {
+    ...NotificationSettingsFragment
+  }
+}

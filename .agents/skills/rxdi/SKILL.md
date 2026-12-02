@@ -97,7 +97,7 @@ export class AppModule {}
 failed connection stops the app instead of leaving a "Ready" but broken pod.
 A provider whose `deps` include a lazy provider must be `lazy: true` too
 (`'x' is a lazy provider (lazy: true): a provider that depends on it must be
-lazy too` at startup otherwise — see `notes.module.ts`).
+lazy too` at startup otherwise — see `apps/api/src/app/database/database.module.ts`).
 
 ## InjectionToken
 

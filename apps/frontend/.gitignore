@@ -5,3 +5,5 @@
 .parcel-cache
 test-results
 playwright-report
+e2e/.shots
+.dev-dist

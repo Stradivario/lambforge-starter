@@ -1,20 +1,40 @@
 # 3. Frontend (`apps/frontend`)
 
 ```
-src/index.html, main.ts          Parcel entry, Bootstrap(AppModule)
-src/app/environment.ts           build-time settings (GRAPH_URL...)
-src/app/app.module.ts            the routes
+src/index.html, main.ts          Parcel entry, Bootstrap(AppModule), the service worker
+src/manifest.webmanifest         the PWA
+src/service-worker.ts            offline page, push
+src/app/environment.ts           build-time + run-time settings (GRAPH_URL, APP_NAME...)
+src/app/app.module.ts            THE route table (lazy features, guards)
 src/app/@introspection/          GENERATED types + documents
-src/app/core/core.module.ts      the Apollo client
+src/app/core/core.module.ts      the Apollo client (token + x-lang per request, fresh token per socket)
+src/app/core/app/                the app store: session, language, theme, inbox; user$, live(), withContext()
 src/app/core/base/               BaseGraphqlService (typed transport, retry)
-src/app/core/providers/          ApiProvider, ViewerProvider + <domain>/*.graphql
-src/app/core/auth/               token source; platform-auth.ts = lazy Firebase
-src/app/core/session/            SessionService: viewer$
-src/app/shared/styles/           theme (CSS variables)
-src/app/shared/components/       app-shell, sign-in
-src/app/home/  notes/  not-found/   features = routes
-e2e/                             Playwright
+src/app/core/graphql/            combineQueries - one request per page
+src/app/core/providers/          ApiProvider + <domain>/{queries,mutations,subscriptions,fragments}/*.graphql
+src/app/core/auth/ session/      Firebase (lazy chunk) and SessionService
+src/app/core/navigation/         PATHS / PAGES, AdminGuard
+src/app/core/i18n/ theme/ forms/ pwa/ helpers/ operators/
+src/app/shared/components/       app-shell, sign-in, dynamic-form
+src/app/shared/styles/ icons/    the building blocks of a page, the logo
+src/app/todos/ notifications/ profile/ admin/ welcome/ not-found/   features = routes
+e2e/  e2e-live/                  Playwright (mocked API / live API)
 ```
+
+## Pages
+
+| Path | Feature | Who |
+|---|---|---|
+| `/` | todos (the example) | signed in |
+| `/notifications` | the inbox | signed in |
+| `/profile` | push on this device, e-mail / push per category, devices, install, own activity | signed in |
+| `/admin` | overview, people, the outbox, activity, announce | `AdminGuard`: platform admins |
+| `/welcome` | public page | everyone |
+
+`PATHS` / `PAGES` (`core/navigation/pages.ts`) are written once; the route
+table, the sidebar and the guards read them. Guests get the sign-in card
+from `<app-shell protected>`; the shell also holds the sidebar, the language
+switch, the bell and the user menu (theme, profile, admin, sign out).
 
 ## Components
 
@@ -24,10 +44,11 @@ Real web components with shadow DOM. Two styles:
   view model), `Render` draws it, `Providers` lists the services, events call
   Reader methods that receive those services. Pages and anything with data.
 - **Pure UI** (`@rxdi/lit-html` `Component`): `@property()` in, events out,
-  no services (`not-found.component.ts`).
+  no services (`not-found.component.ts`, `<dynamic-form>`).
 
-`State` is called once; the renderer subscribes for the life of the element
-and unsubscribes when it leaves - no subscription bookkeeping in components.
+`State` is called once; the renderer subscribes for the life of the element.
+Services are injected as fields (`@Inject(X) private x!: X`), never through
+the constructor.
 
 ## The store loop
 
@@ -37,41 +58,59 @@ and unsubscribes when it leaves - no subscription bookkeeping in components.
                     └──────► effects (API, router, timers) ───┘  dispatch results
 ```
 
-One store per feature (`notes/store`). Reducers are pure; effects do all
-I/O and are listed in the store's `createEpicRegistry`. Worked example and
-rules: skill `frontend-store`.
+One store per feature (`todos/store`: actions, reducer, effects, state,
+store), on `@rxdi/redux-store` 7, typed: `createStore<State, AnyAction>`,
+`ofType(creator)` narrows the action, `createEffect<State>()` types
+`action$` / `state$`, `{ dispatch: false }` for an effect that emits nothing
+to dispatch. Effects are the thunks - every async flow, chaining, and
+"two clicks" confirmations - and must be listed in the store's
+`createEpicRegistry`. An effect sees the state BEFORE its action. Skill
+`frontend-store`.
+
+## The app store (`core/app`)
+
+Features do not copy the session; they ask the app store:
+
+- `app.user$` - the signed-in person (emits when someone is, and when the
+  person changes);
+- `app.live(...categories)` - the same, AND again when a live notification of
+  those categories arrives or after a reconnect: list pages load with it
+  (`todos$` uses `live('TODOS')`);
+- `app.withContext(model$)` - a view model + the language + who is signed in.
 
 ## Data
 
-- Documents are `.graphql` files next to their domain under
-  `core/providers/<domain>/`; `npm run introspect` generates the types and
-  the `DOCUMENTS` map. Code names a document by file name.
-- `ApiProvider.listen` is a subscription document over the WebSocket
-  (`GRAPH_WS_URL`); `resetSocket()` closes it when the viewer changes.
-- `ApiProvider.read / readAll / write` are the only calls: `no-cache`, no
-  retry (errors show at once). `readAll` merges several small documents into
-  one request per page.
-- A GraphQL error surfaces as `error.graphQLErrors[0].message` - the sentence
-  the API wrote for the user; effects put it in the state.
+- Documents are `.graphql` files under `core/providers/<domain>/`;
+  `npm run introspect` generates the types and the `DOCUMENTS` map. Code
+  names a document by file name.
+- `ApiProvider.read / readAll / write` - `no-cache`, no retry (errors show at
+  once). `readAll` merges several queries into ONE request per page (the
+  todos list + the `todo` form).
+- `ApiProvider.listen(<subscription document>)` - over the WebSocket
+  (`GRAPH_WS_URL`), opened with the first subscription. Every connect sends a
+  fresh token (`connectionParams` in `core.module.ts`).
+- A GraphQL error surfaces as the sentence the API wrote for the user
+  (`messageOf(e)` in `core/helpers`); effects put it in the state.
 
 ## Session
 
-`SessionService.viewer$`: Firebase restores the session -> the API answers
-`viewer` -> the role drives the UI. It emits only after the first answer.
-`signedIn$` is what effects wait on before loading private data. Firebase is
-a lazy chunk (`import('@core/auth/platform-auth')`), about 120 kB that the
-landing page never downloads until the session check runs.
+`SessionService` (`core/session`): Firebase restores the session -> the API
+answers `me` -> the role drives the UI. Firebase is a lazy chunk
+(`import('@core/auth/platform-auth')`) that a guest's first paint does not
+need. Sign-in: Google or e-mail + password, with two-step verification.
 
 ## Look
 
-`theme` (`shared/styles/theme.ts`) defines CSS variables on `:host` for light
-and dark; components use only `var(--x)`. Shadow DOM means global CSS does
-not reach inside a component - shared rules (`.btn`, `.card`, `.field`) live
-in `theme`.
+Themes are CSS-variable sets on `<html data-theme>` (`core/theme`);
+components use only `var(--x)`. Shadow DOM means global CSS does not reach
+inside a component - shared rules (`.btn`, `.card`, `.field`) live in
+`shared/styles`. Branding is configuration (`APP_NAME`, `APP_THEME`...,
+`docs/features/theming.md`).
 
 ## Build
 
-`npx nx start frontend` (Parcel dev server, HMR), `npx nx build frontend` ->
-`dist/` with content-hashed files. Parcel inlines `process.env.X` at build
-time (`environment.ts`) and reads `paths` from the app's `tsconfig.json`; it
-reads decorator settings from the ROOT `tsconfig.json`.
+`npx nx start frontend` (Parcel dev server into `.dev-dist/`),
+`npx nx build frontend` -> `dist/` with content-hashed files and an empty
+`lambforge-config.json`. Parcel inlines `process.env.X` at build time
+(`environment.ts`), reads `paths` from the app's `tsconfig.json` and the
+decorator settings from the ROOT `tsconfig.json`.

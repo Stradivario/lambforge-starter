@@ -3,13 +3,28 @@ import { AltairModule } from '@rxdi/altair';
 import { NatsClientService, NatsModule } from '@rxdi/nats';
 import type { Db } from 'mongodb';
 
-import { authProviders, ViewerController } from '@auth';
+import { AccountModule } from '@account';
+import { AdminModule } from '@admin';
+import { AuditModule } from '@audit';
+import { authProviders } from '@auth';
 import { LambforgeConfig } from '@config';
 import { Database, DatabaseModule } from '@database';
-import { NotesModule } from '@notes';
+import { FormsModule } from '@forms';
+import { NotificationsModule } from '@notifications';
+import { NotifierModule } from '@notifier';
+import { TodosModule } from '@todos';
 
-import { ENVIRONMENT, isDevelopment } from './app.constants';
+import { ENVIRONMENT, isDevelopment, serves } from './app.constants';
 
+/**
+ * ONE source, several lambdas. Which domains this process serves is decided
+ * by its entry file (src/main.<mode>.ts -> src/modes/<mode>.ts): deployed,
+ * every domain is its own private subgraph behind the gateway; locally
+ * (`src/main.ts`) one process serves them all.
+ *
+ * Domains never import each other: what two of them need lives in a layer
+ * below (audit = who changed what, notifier = telling people).
+ */
 @Module({
   imports: [
     // NATS first: CoreModule's pub/sub is built on its client. With
@@ -62,9 +77,22 @@ import { ENVIRONMENT, isDevelopment } from './app.constants';
           ]
         : []),
     ]),
-    NotesModule,
+    // The layers every domain stands on.
+    AuditModule,
+    NotifierModule.forRoot({
+      resendApiKey: ENVIRONMENT.RESEND_API_KEY,
+      from: ENVIRONMENT.MAIL_FROM,
+      vapid: {
+        publicKey: ENVIRONMENT.WEB_PUSH_VAPID_PUBLIC_KEY,
+        privateKey: ENVIRONMENT.WEB_PUSH_VAPID_PRIVATE_KEY,
+        subject: ENVIRONMENT.WEB_PUSH_SUBJECT,
+      },
+    }),
+    // The domains this process serves (src/modes/<mode>.ts).
+    ...(serves('account') ? [AccountModule, AdminModule, FormsModule] : []),
+    ...(serves('todos') ? [TodosModule] : []),
+    ...(serves('notifications') ? [NotificationsModule] : []),
   ],
-  controllers: [ViewerController],
   // Who is calling (ON_REQUEST_HANDLER, SUBSCRIPTION_AUTH) and may they
   // (RESOLVER_HOOK).
   providers: [...authProviders],

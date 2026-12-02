@@ -6,11 +6,42 @@
     <title>Lambforge starter</title>
     <meta
       name="description"
-      content="A Lambforge app: GraphQL API, federation gateway and a web-component frontend."
+      content="A modern app on Lambforge: live updates, notifications, two languages."
     />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#0f6b5c" />
+    <!-- Installable app (PWA): the manifest, the icons, iOS's own tags. The
+         service worker is registered in main.ts (pwa/). -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="application-name" content="Lambforge starter" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Lambforge starter" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
     <base href="/" />
-    <link rel="icon" href="data:," />
+    <!-- The typefaces of the product (all three have Cyrillic): a serif for
+         titles, a grotesk for the interface, a mono for numbers. Without
+         them the stacks in core/theme/themes.ts fall back to system fonts. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Onest:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap"
+    />
+    <!-- The mark (shared/icons/logo.ts) with fixed colours; also /favicon.svg. -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M9 0h14a9 9 0 0 1 9 9v19a4 4 0 0 1-4 4H9a9 9 0 0 1-9-9V9a9 9 0 0 1 9-9z' fill='%230f6b5c'/%3E%3Cg stroke='%23fffdf8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 10.5h17M16 10.5v14'/%3E%3Cpath d='M8.5 16.5h4M8.5 21h2.5' opacity='.55'/%3E%3C/g%3E%3Cpath d='M19.2 18.6l2.3 2.4 3.6-4.6' stroke='%23e0a64a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <script>
+      // Before anything paints: the theme this browser chose last time
+      // (the app store applies the default when there is none).
+      try {
+        var theme = localStorage.getItem('theme-preference');
+        if (theme) document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    </script>
     <style>
       html,
       body {

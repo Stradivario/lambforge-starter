@@ -25,6 +25,30 @@ describe('userFromGatewayHeader', () => {
     ).toBe('ADMIN');
   });
 
+  it('makes SYSTEM only from the gateway-verified scheduler', () => {
+    expect(userFromGatewayHeader('{"system":true}')).toMatchObject({
+      id: 'system',
+      type: 'SYSTEM',
+    });
+    expect(userFromGatewayHeader('{"system":"true"}').type).toBe('GUEST');
+  });
+
+  it('reads the caller language, English for a machine', () => {
+    const user = JSON.stringify({ user_id: 'u1' });
+    expect(userFromGatewayHeader(user).lang).toBe('en');
+    expect(userFromGatewayHeader(user, { 'accept-language': '*' }).lang).toBe(
+      'en',
+    );
+    expect(
+      userFromGatewayHeader(user, { 'accept-language': 'bg-BG,bg' }).lang,
+    ).toBe('bg');
+    expect(userFromGatewayHeader(user, { 'x-lang': 'bg' }).lang).toBe('bg');
+    expect(
+      userFromGatewayHeader(user, { 'x-lang': 'en', 'accept-language': 'bg' })
+        .lang,
+    ).toBe('en');
+  });
+
   it('treats a broken or id-less header as a GUEST', () => {
     expect(userFromGatewayHeader('not json').type).toBe('GUEST');
     expect(userFromGatewayHeader('{"email":"a@b.c"}').type).toBe('GUEST');
@@ -49,6 +73,27 @@ describe('resolveUser', () => {
       resolveUser({ user: JSON.stringify({ user_id: 'u1' }) }),
     );
     expect(user).toMatchObject({ id: 'u1', type: 'USER' });
+  });
+
+  it('the service key makes SYSTEM only when one is configured and it matches', async () => {
+    const key = AUTH_CONFIG.SERVICE_KEY;
+    AUTH_CONFIG.TRUST_GATEWAY_USER_HEADER = false;
+    const type = async (sent?: string) =>
+      (await firstValueFrom(resolveUser({ 'x-service-key': sent }))).type;
+    AUTH_CONFIG.SERVICE_KEY = '';
+    expect(await type('')).toBe('GUEST');
+    AUTH_CONFIG.SERVICE_KEY = 'right';
+    expect(await type('wrong')).toBe('GUEST');
+    expect(await type('right')).toBe('SYSTEM');
+    // a socket is never the scheduler
+    expect(
+      (
+        await firstValueFrom(
+          resolveUser({ 'x-service-key': 'right' }, { socket: true }),
+        )
+      ).type,
+    ).toBe('GUEST');
+    AUTH_CONFIG.SERVICE_KEY = key;
   });
 
   it('a missing or placeholder token is a GUEST, without a network call', async () => {

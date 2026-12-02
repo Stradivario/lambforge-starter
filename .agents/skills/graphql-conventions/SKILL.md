@@ -1,84 +1,100 @@
 ---
 name: graphql-conventions
-description: "@gapi/core GraphQL authoring conventions of this repo - hand-built graphql-js types, NonNull rules, controller/resolver signatures, input types, errors, the generated introspection as the only contract, federation-safe schema rules. USE BEFORE writing or changing a type, query, mutation or argument in apps/api."
+description: "@gapi/core GraphQL authoring conventions of this repo - hand-built graphql-js types, NonNull rules, controller/resolver signatures, input types, errors in the caller's language, the generated introspection as the only contract, federation-safe schema rules. USE BEFORE writing or changing a type, query, mutation or argument in apps/api."
 ---
 
 # GraphQL conventions (`apps/api`)
 
-Reference: `src/app/notes/`. Framework surface: skill `gapi`.
+Reference: `src/app/todos/` (`todos.types.ts`, `todos.controller.ts`).
+Framework surface: skill `gapi`.
 
 ## Types
 
-Object types are **hand-built `graphql-js` values**, in `<feature>.types.ts`:
+Object types are **hand-built `graphql-js` values** in `<domain>.types.ts`:
 
 ```ts
-export const NoteType = new GraphQLObjectType({
-  name: 'Note',
-  description: 'A short text note that belongs to the signed-in user',
+export const TodoType = new GraphQLObjectType({
+  name: 'Todo',
+  description: "One of the signed-in person's todos",
   fields: {
-    id: { type: new GraphQLNonNull(GraphQLString), description: 'Note id' },
+    id: { type: new GraphQLNonNull(GraphQLString), description: 'Todo id' },
+    dueDate: { type: GraphQLString, description: 'Due date, YYYY-MM-DD' },
   },
 });
+export const listOf = (type: GraphQLObjectType) =>
+  new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(type)));
 ```
 
-- The schema is built from these, not from TypeScript interfaces: a field
-  missing here is invisible to clients.
-- **Every type and field has a `description`** - agents and MCP tools read them.
-- **Typed end to end**: real object and input types. Never a `GraphQLString`
-  holding JSON, never a `JSON` scalar. A map becomes a list of `{ key, value }`.
-- `GraphQLNonNull` on a field the API always provides (so the generated type
-  is non-optional) and on required inputs / arguments; on the `@Type(...)`
-  root when the resolver always returns
-  (`@Type(new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(NoteType))))`).
-- One contract shape: the stored domain type, the GraphQL type and what the
-  UI edits have the same field names. Writing `toInput` / `fromWire` mappers
-  means the contract is wrong.
+- The schema is built from these, not from TypeScript: a field missing
+  here is invisible to clients.
+- **Every type, field and argument has a `description`** - the MCP server
+  turns them into tool documentation.
+- **Typed end to end**: real object and input types. Never a string holding
+  JSON, never a `JSON` scalar. A map becomes a list of `{ key, value }`.
+- `GraphQLNonNull` on what the API always provides (the generated type is
+  then non-optional) and on required inputs; on the `@Type(...)` root when
+  the resolver always answers.
+- Create and update inputs: one field builder, the update one all-optional
+  ("only the fields that change": `TodoInputType` / `TodoUpdateInputType`).
+- One shape: the stored record, the GraphQL type and what the UI edits
+  share field names. `toInput` / `fromWire` mappers mean the contract is wrong.
 
 ## Controllers
 
 ```ts
 @Controller()
-export class NotesController {
-  constructor(private notesService: NotesService) {}
+export class TodosController {
+  constructor(private service: TodosService) {}
 
-  @Type(new GraphQLNonNull(NoteType))
+  @Type(new GraphQLNonNull(TodoType))
   @Mutation(
-    { input: { type: new GraphQLNonNull(NoteInputType) } },   // argument map
-    { description: 'Create a note for the signed-in user' },  // field options
+    { input: { type: new GraphQLNonNull(TodoInputType) } },          // arguments
+    { description: 'Add a todo (checked with the `todo` form)' },    // field options
   )
-  createNote(_root: unknown, { input }: { input: INoteInput }, context: GraphqlContext) {
-    return this.notesService.create(context.user.id, input);
+  createTodo(_r: unknown, a: { input: ITodoInput }, { user }: GraphqlContext) {
+    return this.service.create(user, a.input);
   }
 }
 ```
 
 - `@Type` sits **above** `@Query` / `@Mutation`. Resolvers are
   `(root, args, context)` and return the service's **Observable** as is.
-- Thin: unpack, pass `context.user.id`, delegate. Logic, database access and
-  owner-scoped queries live in the service / repository.
-- Argument and result types are the generated `I*` (`@starter/shared`).
-  Scalar-only args (`{ id }`) have no generated type and stay inline.
-- Every new field also goes into the permission maps (skill `auth-permissions`).
+- Thin: unpack, pass `user`, delegate. The owner comes from `context.user`,
+  never from an argument.
+- Arguments and results use the generated `I*` (`@starter/shared`) with
+  `import type`. Scalar-only args (`{ id }`) stay inline.
+- The first sentence of the description says when to use it (assistants
+  see only that in a tool list).
+- Every new field also goes into the permission maps and, for a mutation,
+  `auth/permissions/audit.ts` (skill `auth-permissions`).
 
 ## Errors
 
-`Boom` (re-exported by `@gapi/core`): `Boom.badRequest` (validation),
-`Boom.notFound`, `Boom.forbidden`, `Boom.unauthorized`. The message reaches
-the client as the GraphQL error (HTTP 200 - always check `errors`). Write a
-sentence the user can act on, naming the thing and the fix.
+From `@app/app.errors`, always in the caller's language (`user.lang`):
+
+```ts
+throw notFound(user.lang, 'thing.todo');                        // 404-kind
+throw refusal(user.lang, 'error.admin-only', undefined, 'forbidden');
+return refuse(user.lang, problem);                              // a shared rule's Problem
+```
+
+The keys live in `packages/shared/src/i18n/messages.ts`, both languages
+(skill `i18n`). A form's own messages come from `validateForm` (skill
+`dynamic-forms`). GraphQL errors arrive with HTTP 200 - clients check
+`errors`. Write a sentence the person can act on.
 
 ## After every schema change
 
-`npm run introspect` (API on :9000) -> `npm run build:shared` -> restart the
-API and Parcel. The generated types go stale silently otherwise.
+`npm run introspect` (API on :9000) -> `npm run build:shared` -> restart
+the API and Parcel. The generated types go stale silently otherwise.
 
-## Federation-safe schema (the gateway composes this schema)
+## Federation-safe schema (the gateway composes it)
 
-- The gateway runs graphql 14: `@deprecated` only on fields and enum values -
-  never a `deprecationReason` on an argument or input field. Do not keep
-  deprecated arguments; change the API and ship the frontend with it.
-- `@include` / `@skip` are not registered by the schema: no conditional
-  selections in documents.
-- A schema the gateway cannot compose takes the WHOLE API down
-  ("This data graph is missing a valid configuration"). Check a schema change
-  locally (`{ _service { sdl } }`, the e2e suite) before deploying.
+- The gateway runs graphql 14: `@deprecated` only on fields and enum values
+  - never a `deprecationReason` on an argument or input field.
+- `@include` / `@skip` are not registered: no conditional selections.
+- No type name defined by two lambdas (matters once a domain is split off -
+  skill `federation-gateway`).
+- A schema the gateway cannot compose takes the WHOLE API down ("This data
+  graph is missing a valid configuration"). Check locally
+  (`{ _service { sdl } }`, `apps/api/e2e/auth.e2e-spec.ts`) before deploying.

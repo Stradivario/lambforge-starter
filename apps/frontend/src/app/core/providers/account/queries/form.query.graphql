@@ -1,0 +1,28 @@
+query Form($name: String!) {
+  form(name: $name) {
+    name
+    fields {
+      name
+      type
+      label
+      placeholder
+      hint
+      required
+      min
+      max
+      maxLength
+      pattern
+      options {
+        value
+        label
+      }
+      optionsFrom
+      visibleWhen {
+        field
+        in
+      }
+      value
+      half
+    }
+  }
+}
