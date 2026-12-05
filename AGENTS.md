@@ -275,6 +275,12 @@ the underlying tool directly from the root.
 - An injected service is `undefined` in the frontend -> use
   `@Inject(X) private x!: X` (no constructor injection there), and keep
   `useDefineForClassFields: false`.
+- Only the deployed site: `Cannot read properties of undefined` (an
+  `undefined` import) in a lazy page, while `npm start` works -> Parcel's
+  production build lost a name: a file that both imports names from a
+  module AND `export *`s it. Keep every `index.ts` a pure barrel
+  (re-exports only, the logic in its own file, as `forms/forms.ts`); the
+  `web` build runs `scripts/check-bundle-exports.mjs` and fails on it.
 - Parcel: `Expression expected` at a decorator -> the ROOT `tsconfig.json`
   lost `experimentalDecorators` (Parcel reads the tsconfig at the workspace
   root, where the lockfile is).

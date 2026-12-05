@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "parcel ./src/index.html --port 1234 --dist-dir .dev-dist --watch-dir ../.. --watch-ignore .git,node_modules,.nx,dist,apps/api,apps/gateway,docs,tools,.claude,.agents",
-    "build": "rm -rf dist && parcel build ./src/index.html --no-source-maps --no-cache --dist-dir dist && cp -r src/static/. dist/ && node -e \"require('fs').writeFileSync('dist/lambforge-config.json','{}\\n')\"",
+    "build": "rm -rf dist && parcel build ./src/index.html --no-source-maps --no-cache --dist-dir dist && node ../../scripts/check-bundle-exports.mjs dist && cp -r src/static/. dist/ && node -e \"require('fs').writeFileSync('dist/lambforge-config.json','{}\\n')\"",
     "lint": "npx eslint ./src ./e2e",
     "lint-fix": "npx eslint ./src ./e2e --fix",
     "typecheck": "npx tsc -p tsconfig.json --noEmit",

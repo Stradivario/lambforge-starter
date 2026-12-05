@@ -87,7 +87,9 @@
     ".agents/skills/nx-plugins/**",
     ".agents/skills/nx-run-tasks/**",
     ".agents/skills/nx-workspace/**",
-    ".agents/skills/rhtml/**"
+    ".agents/skills/rhtml/**",
+    "scripts/check-bundle-exports.mjs",
+    "packages/shared/src/forms/index.ts"
   ],
   "pairs": [
     {
