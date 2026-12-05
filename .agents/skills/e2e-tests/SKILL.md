@@ -13,13 +13,15 @@ notifications,profile,admin,shell}.spec.ts`.
 npm run e2e:frontend                                       # all, desktop + phone
 npx nx e2e frontend -- todos.spec.ts --project=desktop     # one file
 npx nx e2e frontend -- -g "two clicks"                     # one test
-E2E_PORT=1240 npm run e2e:frontend                         # :1234 is taken by another app
+E2E_PORT=1250 npm run e2e:frontend                         # :1240 is taken by something else
 npm run e2e:live                                           # the live suite (below)
 ```
 
-Playwright starts Parcel itself (`--dist-dir .dev-dist`) or REUSES whatever
-answers on the port - another app's dev server on :1234 means testing the
-wrong app: set `E2E_PORT`. `E2E_BASE_URL=https://...` runs against a
+Playwright starts Parcel itself on :1240 with its OWN output and cache
+(`.e2e-dist`, `.parcel-cache-e2e`) - never :1234 / `.dev-dist` / the root
+`.parcel-cache` of the developer's `npm start`. It REUSES whatever answers
+on the port - something else on :1240 means testing the wrong app: set
+`E2E_PORT`. `E2E_BASE_URL=https://...` runs against a
 deployed site (no web server; only anonymous specs make sense).
 
 ## The mock (`e2e/support/graphql-mock.ts`)

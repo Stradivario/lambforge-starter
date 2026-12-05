@@ -7,3 +7,5 @@ test-results
 playwright-report
 e2e/.shots
 .dev-dist
+.e2e-dist
+.parcel-cache-e2e

@@ -1,0 +1,146 @@
+{
+  "$comment": "Files shared with the other starter - checked by `npm run sync:check` (scripts/sync-check.mjs; AGENTS.md, \"Two starters\").",
+  "sibling": "lambforge-starter-simple",
+  "repository": "https://github.com/Stradivario/lambforge-starter-simple",
+  "same": [
+    ".nvmrc",
+    ".prettierrc",
+    ".prettierignore",
+    ".gitignore",
+    ".mcp.json",
+    "opencode.json",
+    ".vscode/extensions.json",
+    ".vscode/settings.json",
+    "CLAUDE.md",
+    "tsconfig.base.json",
+    "tsconfig.json",
+    "nx.json",
+    "gapi-cli.conf.yml",
+    "tools/**",
+    "scripts/changelog.mjs",
+    "scripts/sync-check.mjs",
+    "apps/api/e2e/support/subscription-client.ts",
+    "apps/api/e2e/support/token-issuer.ts",
+    "apps/scheduler/src/context.ts",
+    "apps/scheduler/build.sh",
+    "apps/scheduler/eslint.config.mjs",
+    "apps/scheduler/jest.config.cjs",
+    "apps/scheduler/tsconfig.json",
+    "apps/scheduler/tsconfig.spec.json",
+    "packages/shared/eslint.config.mjs",
+    "packages/shared/jest.config.cjs",
+    "packages/shared/tsconfig.json",
+    "packages/shared/tsconfig.lib.json",
+    "packages/shared/tsconfig.spec.json",
+    "packages/shared/src/dates/**",
+    "packages/shared/src/i18n/translate.ts",
+    "packages/shared/src/todos/**",
+    "apps/frontend/src/app/core/auth/**",
+    "apps/frontend/src/app/core/base/**",
+    "apps/frontend/src/app/core/forms/**",
+    "apps/frontend/src/app/core/graphql/**",
+    "apps/frontend/src/app/core/helpers/**",
+    "apps/frontend/src/app/core/operators/**",
+    "apps/frontend/src/app/core/providers/api/**",
+    "apps/frontend/src/app/core/providers/todos/mutations/**",
+    "apps/frontend/src/app/core/providers/todos/queries/**",
+    "apps/frontend/src/app/core/providers/todos/subscriptions/**",
+    "apps/frontend/src/app/core/session/**",
+    "apps/frontend/src/app/core/theme/**",
+    "apps/frontend/src/app/not-found/**",
+    "apps/frontend/src/app/shared/styles/**",
+    "apps/frontend/src/app/welcome/**",
+    "apps/frontend/types/**",
+    "apps/frontend/.gignore",
+    "apps/frontend/.gitignore",
+    "apps/frontend/aliases.cjs",
+    "apps/frontend/build.sh",
+    "apps/frontend/e2e/support/mocks/todos.ts",
+    "apps/frontend/gapi-cli.conf.yml",
+    "apps/frontend/jest.config.cjs",
+    "apps/frontend/lambforge.yaml",
+    "apps/frontend/package.json",
+    "apps/frontend/playwright.config.ts",
+    "apps/frontend/src/app/app.component.ts",
+    "apps/frontend/src/app/core/app/index.ts",
+    "apps/frontend/src/app/core/i18n/index.ts",
+    "apps/frontend/src/app/core/providers/account/queries/form.query.graphql",
+    "apps/frontend/src/app/core/providers/account/queries/me.query.graphql",
+    "apps/frontend/src/app/core/providers/index.ts",
+    "apps/frontend/src/app/environment.ts",
+    "apps/frontend/src/app/shared/components/app-shell/index.ts",
+    "apps/frontend/src/app/shared/components/dynamic-form/index.ts",
+    "apps/frontend/src/app/shared/components/sign-in/index.ts",
+    "apps/frontend/src/app/shared/icons/index.ts",
+    "apps/frontend/src/app/shared/shared.module.ts",
+    "apps/frontend/src/app/todos/store/todos-actions.ts",
+    "apps/frontend/src/app/todos/store/todos-reducer.ts",
+    "apps/frontend/src/app/todos/store/todos-store.ts",
+    "apps/frontend/src/app/todos/todos.module.ts",
+    "apps/frontend/src/static/favicon.svg",
+    "apps/frontend/src/static/robots.txt",
+    "apps/frontend/tsconfig.json",
+    "apps/frontend/tsconfig.spec.json",
+    ".agents/skills/changelog/**",
+    ".agents/skills/link-workspace-packages/**",
+    ".agents/skills/nx-generate/**",
+    ".agents/skills/nx-plugins/**",
+    ".agents/skills/nx-run-tasks/**",
+    ".agents/skills/nx-workspace/**",
+    ".agents/skills/rhtml/**"
+  ],
+  "pairs": [
+    {
+      "here": "packages/server/src/auth/auth-context.spec.ts",
+      "there": "apps/api/src/app/auth/auth-context.spec.ts"
+    },
+    {
+      "here": "packages/server/src/auth/auth-context.ts",
+      "there": "apps/api/src/app/auth/auth-context.ts"
+    },
+    {
+      "here": "packages/server/src/auth/auth.config.ts",
+      "there": "apps/api/src/app/auth/auth.config.ts"
+    },
+    {
+      "here": "packages/server/src/auth/firebase-token.ts",
+      "there": "apps/api/src/app/auth/firebase-token.ts"
+    },
+    {
+      "here": "packages/server/src/auth/permissions/guest.ts",
+      "there": "apps/api/src/app/auth/permissions/guest.ts"
+    },
+    {
+      "here": "packages/server/src/auth/permissions/index.ts",
+      "there": "apps/api/src/app/auth/permissions/index.ts"
+    },
+    {
+      "here": "packages/server/src/auth/subscription-auth.ts",
+      "there": "apps/api/src/app/auth/subscription-auth.ts"
+    },
+    {
+      "here": "packages/server/src/base/errors.ts",
+      "there": "apps/api/src/app/base/errors.ts"
+    },
+    {
+      "here": "packages/server/src/database/database.module.ts",
+      "there": "apps/api/src/app/database/database.module.ts"
+    },
+    {
+      "here": "packages/server/src/database/memory-stores.spec.ts",
+      "there": "apps/api/src/app/database/memory-stores.spec.ts"
+    },
+    {
+      "here": "packages/server/src/database/memory-stores.ts",
+      "there": "apps/api/src/app/database/memory-stores.ts"
+    },
+    {
+      "here": "apps/account/src/forms/forms.module.ts",
+      "there": "apps/api/src/app/forms/forms.module.ts"
+    },
+    {
+      "here": "apps/account/src/forms/forms.types.ts",
+      "there": "apps/api/src/app/forms/forms.types.ts"
+    }
+  ]
+}

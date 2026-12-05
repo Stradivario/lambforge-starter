@@ -6,7 +6,7 @@
  * works out of the box. Your own project: set FIREBASE_API_KEY,
  * FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID and FIREBASE_APP_ID when building
  * (Parcel inlines process.env) AND the same FIREBASE_PROJECT_ID in the
- * `environment` secret the API and the gateway read.
+ * `environment` secret the lambdas that verify tokens read.
  */
 export const FIREBASE_CONFIG = {
   apiKey:

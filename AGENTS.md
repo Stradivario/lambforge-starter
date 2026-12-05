@@ -9,6 +9,11 @@ daily scheduler and an MCP server for AI assistants - all tested and
 documented. The only domain is an EXAMPLE: a person's **todo list**, small
 enough to read in one sitting and replace with your own.
 
+**Too much for a first app?** The smaller starter,
+[lambforge-starter-simple](https://github.com/Stradivario/lambforge-starter-simple),
+is ONE lambda (queries, mutations and subscriptions, no gateway) that fits
+the Free plan - and its skill `grow` leads, step by step, to this shape.
+
 **Just cloned it?** Say "prepare the project" (skill `prepare-project`):
 Node from `.nvmrc`, install, `.env`, build, verify, run.
 
@@ -117,6 +122,25 @@ domain = a new app (`add-feature`, `new-app`, `federation-gateway`), a webhook
   store effects do.
 - **Docs with every change** (below).
 
+## Two starters - keep them in step
+
+This repo and [lambforge-starter-simple](https://github.com/Stradivario/lambforge-starter-simple)
+share a lot of code: the tooling, the auth / database layers (here in
+`packages/server`, there in `apps/api/src/app`), the forms engine, the
+frontend core, the framework skills. `starter-sync.json` lists those files
+("same" = the same path, "pairs" = another path there);
+`npm run sync:check` compares them with the other starter checked out next
+to this one (`../lambforge-starter-simple`; `--diff` shows the differences;
+`npm run verify` only warns).
+
+- A **generic** change (a fix in a shared layer, tooling, a skill that is not
+  about the shape of the app) goes to BOTH starters in the same piece of
+  work, with a changelog fragment in each.
+- A change that belongs to ONE starter on purpose: take the file out of
+  `starter-sync.json` (in both repos) and say why in the fragment.
+- Not working on the starters themselves (an app made from one)? There is
+  no sibling, the check says so and passes.
+
 ## Skills (`.agents/skills/`, mirrored at `.claude/skills`)
 
 | Task | Skill |
@@ -162,7 +186,8 @@ npm run typecheck
 npm test                     # Jest unit specs (src/**/*.spec.ts)
 npm run e2e:api              # Jest against the BUILT bundles: apps/api + each app's own (E2E_NATS_URI + E2E_MONGO_URI add the cross-lambda and daily-job cases)
 npm run e2e:frontend         # Playwright, GraphQL mocked (starts Parcel itself; E2E_PORT=<port> if :1234 is taken)
-npm run verify               # lint + typecheck + test + e2e:api + changelog check
+npm run verify               # lint + typecheck + test + e2e:api + changelog check (+ sync warning)
+npm run sync:check           # the files shared with lambforge-starter-simple
 
 npm run introspect           # apps/api on :9000 -> generated types + documents
 npx gcli validate            # every lambforge.yaml
@@ -256,7 +281,8 @@ the underlying tool directly from the root.
 - Parcel serves a stale query / "Cannot find module" -> `npx nx clean frontend`,
   start again. The browser runs code you already changed -> stop Parcel,
   `rm -rf .parcel-cache apps/frontend/.dev-dist`, start again.
-- Playwright tests the wrong app -> it reuses whatever runs on :1234:
+- Playwright tests the wrong app -> it reuses whatever runs on its port
+  (1240; never 1234, the developer's `npm start`):
   `E2E_PORT=<free port> npm run e2e:frontend`.
 - A browser test hangs on a debounce / an order -> `debounceTime` never
   fires under `page.clock.setFixedTime` (use `auditTime`); with `FIXED_TODAY`
@@ -302,6 +328,7 @@ This repo is documentation-driven. With every change:
    a new doc + a row in `docs/features/README.md`).
 3. **Skills / AGENTS.md / handbook** - learned something non-obvious, or a
    workflow bit you? Update the owning skill or this file in the same change.
+4. **The other starter** - a generic change goes there too ("Two starters").
 
 # General Guidelines for working with Nx
 

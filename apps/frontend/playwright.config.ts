@@ -6,12 +6,14 @@ import { defineConfig, devices } from '@playwright/test';
  * database, no sign-in, no flakiness. The API has its own e2e suite against
  * the built bundle (apps/api/e2e, Jest).
  *
- * `npm run e2e:frontend` starts Parcel by itself, or reuses the one already
- * running on :1234. One area: `npx nx e2e frontend -- todos.spec.ts
+ * `npm run e2e:frontend` starts Parcel by itself on :1240 (its own dist and
+ * cache), or reuses one already running there. One area: `npx nx e2e frontend -- todos.spec.ts
  * --project=desktop`. Failures leave a trace in test-results/
  * (`npx playwright show-trace <trace.zip>`).
  */
-const PORT = Number(process.env.E2E_PORT ?? 1234);
+// NOT 1234: that is the developer's own `npm start`, which must never be
+// reused nor rebuilt by the tests
+const PORT = Number(process.env.E2E_PORT ?? 1240);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -31,7 +33,10 @@ export default defineConfig({
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {
-        command: `npx parcel ./src/index.html --port ${PORT} --dist-dir .dev-dist`,
+        // its OWN output and cache: sharing `.dev-dist` / the root
+        // `.parcel-cache` with `npm start` would make the developer's server
+        // serve (and rebuild from) the test build
+        command: `npx parcel ./src/index.html --port ${PORT} --dist-dir .e2e-dist --cache-dir .parcel-cache-e2e`,
         url: baseURL,
         reuseExistingServer: true,
         timeout: 120_000,

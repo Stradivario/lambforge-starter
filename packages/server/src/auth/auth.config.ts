@@ -5,7 +5,7 @@
  * Firebase identity is a USER, and an identity whose (verified) email is
  * listed in PLATFORM_ADMIN_EMAIL is an ADMIN. The default project is the
  * Lambforge platform's accounts project, so a Lambforge login works out of
- * the box; set FIREBASE_PROJECT_ID (API + gateway + frontend build) to use
+ * the box; set FIREBASE_PROJECT_ID (every lambda that verifies tokens + the frontend build) to use
  * your own.
  */
 export const AUTH_CONFIG = {
@@ -26,18 +26,19 @@ export const AUTH_CONFIG = {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
   /**
-   * Behind the federation gateway the API is a private lambda and the
-   * gateway has already verified the caller: it forwards the identity as a
-   * JSON `user` header. Trust that header ONLY when this service is not
-   * reachable from the outside - set by src/modes/api.ts (the deployed
-   * entry), never by hand on a public lambda.
+   * Behind a federation gateway (lambforge-starter) an API app is a private
+   * lambda and the gateway has already verified the caller: it forwards the
+   * identity as a JSON `user` header. Trust that header ONLY when this
+   * service is not reachable from the outside - set by a private subgraph
+   * app's src/mode.ts, never by hand, never on a public lambda (a public
+   * API without a gateway, as lambforge-starter-simple, never sets it).
    */
   TRUST_GATEWAY_USER_HEADER: process.env.TRUST_GATEWAY_USER_HEADER === 'true',
   /**
    * The key the scheduler lambda proves itself with (`x-service-key`): the
    * caller becomes SYSTEM, which may run the daily jobs and nothing else.
-   * Empty = nobody is SYSTEM. Deployed, the gateway checks it; locally the
-   * API does.
+   * Empty = nobody is SYSTEM. Behind a gateway the gateway checks it;
+   * without one (and locally) the API does.
    */
   SERVICE_KEY: process.env.SERVICE_KEY ?? '',
 };

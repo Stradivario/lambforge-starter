@@ -41,8 +41,9 @@ own `JOBS_SUBJECT`; `runScheduler(env)` = the scheduler's own `runJobs`).
 
 ## Browser suite
 
-Playwright starts Parcel on :1234 (`.dev-dist`) or REUSES whatever runs
-there - a stale dev server means stale code (`E2E_PORT` picks another port,
+Playwright starts Parcel on :1240 with its own output and cache
+(`.e2e-dist`, `.parcel-cache-e2e` - never the developer's `npm start` on
+:1234) or REUSES whatever runs there - a stale server means stale code (`E2E_PORT` picks another port,
 `E2E_BASE_URL` skips the server). `e2e/support/graphql-mock.ts`
 (`installGraphQLMock`) answers `**/graphql` from an in-memory state per test
 and records every call, so specs assert the exact payload; resolvers per
@@ -78,8 +79,7 @@ it, delivered to the real service worker).
   `Date.now`): use `auditTime` in code a browser spec drives.
 - With `FIXED_TODAY` (API) or a fixed clock every timestamp is equal: never
   assert an order by time there.
-- Playwright reuses the dev server on :1234: stop `npm start`, or set
-  `E2E_PORT`.
+- Playwright reuses whatever runs on :1240: stop it, or set `E2E_PORT`.
 
 ## Files
 

@@ -18,10 +18,11 @@
     "introspect": "npx nx run-many -t introspect --parallel=1",
     "changelog": "node scripts/changelog.mjs",
     "deploy": "node scripts/deploy-lambdas.mjs",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run e2e:api && node scripts/changelog.mjs check",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run e2e:api && node scripts/changelog.mjs check && node scripts/sync-check.mjs --warn",
     "rename": "node tools/setup/rename.mjs",
     "infra": "docker compose up -d || docker-compose up -d",
-    "infra:down": "docker compose down || docker-compose down"
+    "infra:down": "docker compose down || docker-compose down",
+    "sync:check": "node scripts/sync-check.mjs"
   },
   "engines": {
     "node": ">=24",

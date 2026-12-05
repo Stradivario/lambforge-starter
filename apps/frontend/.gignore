@@ -12,3 +12,5 @@ playwright-report/**
 *.mjs
 *.json
 *.yml
+.e2e-dist/**
+.parcel-cache-e2e/**

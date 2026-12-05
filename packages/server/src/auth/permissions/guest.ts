@@ -4,7 +4,7 @@ const query = { query: { enabled: true } };
 
 /**
  * GUEST: everyone, signed in or not. Only what an anonymous caller needs:
- * the runtime's health check, the gateway's schema probe and "who am I".
+ * the runtime's health check, a federation gateway's schema probe (`_service`) and "who am I".
  */
 export const GUEST: RolePermissions = {
   status: query,

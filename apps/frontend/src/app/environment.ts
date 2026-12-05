@@ -56,8 +56,9 @@ const RUNTIME = runtimeConfig();
 export const ENVIRONMENT = {
   /**
    * The GraphQL endpoint. Local: the API itself (it verifies the Bearer
-   * token). Deployed: the federation gateway,
-   * https://functions.lambforge.com/<projectId>/gateway
+   * token). Deployed: set by scripts/deploy-lambdas.mjs - the public lambda
+   * that answers GraphQL (`.../<projectId>/gateway` behind a federation
+   * gateway, `.../<projectId>/api` with one public API lambda).
    */
   GRAPH_URL:
     RUNTIME.GRAPH_URL ||
@@ -65,9 +66,10 @@ export const ENVIRONMENT = {
     'http://localhost:9000/graphql',
   /**
    * WebSocket endpoint for GraphQL subscriptions (the socket opens with the
-   * first subscription). The gateway does not proxy WebSockets. Local: the
-   * API itself. Deployed: the public lambda `subscriptions`,
-   * wss://functions.lambforge.com/<projectId>/subscriptions
+   * first subscription). A federation gateway does not proxy WebSockets.
+   * Local: the API itself. Deployed: set by scripts/deploy-lambdas.mjs - the
+   * public lambda that serves subscriptions (`.../subscriptions` with a
+   * gateway, `.../api` with one public API lambda).
    */
   GRAPH_WS_URL:
     RUNTIME.GRAPH_WS_URL ||
