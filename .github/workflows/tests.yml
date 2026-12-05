@@ -6,15 +6,35 @@ on: [push]
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # pinned: ubuntu-latest is 26.04, where Playwright 1.60 cannot install
+    # Chromium ("does not support chromium on ubuntu26.04-x64")
+    runs-on: ubuntu-24.04
     if: "!contains(github.event.head_commit.message, '[ci-tests-skip]')"
+    # The scheduler asks the daily jobs over NATS (request / reply): the API
+    # e2e cases of those jobs need a real one (apps/api/e2e/support/jobs.ts).
+    services:
+      nats:
+        image: nats:2
+        ports:
+          - 4222:4222
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - name: Cache node_modules
+        id: modules
+        uses: actions/cache@v4
+        with:
+          # every workspace's node_modules; an exact lockfile match skips npm ci
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+          key: ${{ runner.os }}-node24-modules-${{ hashFiles('package-lock.json') }}
       - name: Install
+        if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci
       - name: Lint
         run: npm run lint
@@ -24,9 +44,17 @@ jobs:
         run: npm test
       - name: API e2e
         run: npm run e2e:api
+        env:
+          E2E_NATS_URI: nats://localhost:4222
       - name: Changelog fragments
         run: node scripts/changelog.mjs check
+      - name: Cache the browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
       - name: Install the browser
+        # downloads Chromium only when the cache missed; the OS packages always
         run: npx playwright install --with-deps chromium
       - name: Browser e2e
         run: npm run e2e:frontend

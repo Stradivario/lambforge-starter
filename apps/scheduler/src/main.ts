@@ -1,69 +1,108 @@
-import { defer, firstValueFrom, Observable, of, throwError } from 'rxjs';
-import { catchError, map, switchMap, tap } from 'rxjs/operators';
+import { NatsClientService, NatsLoggerService } from '@rxdi/nats';
+import { defer, firstValueFrom, from, Observable, of, throwError } from 'rxjs';
+import {
+  catchError,
+  concatMap,
+  finalize,
+  map,
+  reduce,
+  switchMap,
+  tap,
+} from 'rxjs/operators';
 
 import type { LambdaContext } from './context';
 
 /**
- * Fired by the time trigger in lambforge.yaml (daily). It only asks: the
- * API does the jobs (`runDailyJobs`), and they are idempotent.
+ * Fired by the time trigger in lambforge.yaml (daily). It only ASKS, over
+ * NATS (request / reply) inside the project - no gateway, no service key:
  *
- * It calls the API the way every client does - through the gateway - with
- * the service key as its identity. No database access, no shared code with
- * the API: this lambda keeps working whatever the domains change inside.
+ *   `<JOBS_SUBJECT>.daily` -> the `todos` subgraph (TodoJobsResponder):
+ *   people reminded of their due todos, the outbox's leftovers delivered
+ *
+ * A new job: a responder in the app that owns the data + a line in JOBS.
+ * One pod of each answers (queue groups). The jobs are idempotent: a
+ * failure answers 500, the trigger retries, nothing is done twice. No
+ * database access, no code shared with the API: only the subjects and the
+ * shape of the answers (kept equal to apps/api - the API e2e runs THIS
+ * code against the real API).
  */
-export const RUN_DAILY_JOBS =
-  'mutation RunDailyJobs { runDailyJobs { date reminders redelivered } }';
+export const JOBS_SUBJECT = 'starter.jobs';
 
-/** What `runDailyJobs` answers (the API's JobReport). */
+/** The jobs, in order, with how long each may take (within functionTimeout 300 s). */
+export const JOBS = [{ name: 'daily', timeout: 180_000 }] as const;
+export type JobName = (typeof JOBS)[number]['name'];
+
 export interface JobReport {
   date: string;
   reminders: number;
   redelivered: number;
 }
 
-interface Settings {
-  GATEWAY_URL?: string;
-  SERVICE_KEY?: string;
+export interface Reports {
+  daily: JobReport;
 }
 
-type Fetch = typeof fetch;
+export interface Settings {
+  NATS_SERVER_URI?: string;
+  /** Only tests change it (an API of their own on a shared NATS). */
+  JOBS_SUBJECT?: string;
+}
 
-export function runDailyJobs(
+/** What the scheduler needs of a NATS client (a fake in the spec). */
+export interface Bus {
+  request(subject: string, data: object, timeout: number): Promise<unknown>;
+  close(): Promise<void>;
+}
+export type Connect = (servers: string[], name: string) => Promise<Bus>;
+
+/**
+ * The same client the API uses (`@rxdi/nats`), without the DI container
+ * this plain lambda does not have. `request()` turns a failure of the
+ * remote handler into an error (`NatsHandlerError`); not connected -> it
+ * throws "NATS client is not connected" (the reason is logged).
+ */
+export const natsBus: Connect = (servers, name) => {
+  const client = new NatsClientService(
+    { servers, name },
+    new NatsLoggerService(false),
+  );
+  return client.connect().then(() => client);
+};
+
+const ask = <T>(bus: Bus, subject: string, timeout: number): Observable<T> =>
+  defer(() => bus.request(subject, {}, timeout)).pipe(
+    map((answer) => {
+      if (!answer) throw new Error(`${subject}: no report`);
+      return answer as T;
+    }),
+  );
+
+/** Connect, ask every job in order, close - whatever happened. */
+export function runJobs(
   settings: Settings,
-  request: Fetch = fetch,
-): Observable<JobReport> {
-  const url = settings.GATEWAY_URL?.trim();
-  const key = settings.SERVICE_KEY?.trim();
-  if (!url || !key) {
+  connectTo: Connect = natsBus,
+): Observable<Reports> {
+  const servers = settings.NATS_SERVER_URI?.trim();
+  if (!servers) {
     return throwError(
-      () =>
-        new Error('the `environment` secret needs GATEWAY_URL and SERVICE_KEY'),
+      () => new Error('the `environment` secret needs NATS_SERVER_URI'),
     );
   }
-  return defer(() =>
-    request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-service-key': key },
-      body: JSON.stringify({ query: RUN_DAILY_JOBS }),
-    }),
-  ).pipe(
-    switchMap((response) =>
-      defer(() => response.json()).pipe(
-        map(
-          (body: {
-            data?: { runDailyJobs?: JobReport };
-            errors?: { message: string }[];
-          }) => {
-            // GraphQL errors arrive with HTTP 200
-            if (body.errors?.length) throw new Error(body.errors[0].message);
-            if (!body.data?.runDailyJobs) {
-              throw new Error(
-                `the gateway answered ${response.status} without a report`,
-              );
-            }
-            return body.data.runDailyJobs;
-          },
+  const prefix = settings.JOBS_SUBJECT?.trim() || JOBS_SUBJECT;
+  return defer(() => connectTo([servers], 'starter-scheduler')).pipe(
+    switchMap((bus) =>
+      from(JOBS).pipe(
+        concatMap((job) =>
+          ask<Reports[JobName]>(bus, `${prefix}.${job.name}`, job.timeout).pipe(
+            map((report) => [job.name, report] as const),
+          ),
         ),
+        reduce(
+          (out, [name, report]) => ({ ...out, [name]: report }),
+          {} as Partial<Reports>,
+        ),
+        map((out) => out as Reports),
+        finalize(() => void bus.close().catch(() => undefined)),
       ),
     ),
   );
@@ -75,15 +114,15 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 export default function (context: LambdaContext) {
   return firstValueFrom(
     defer(() => context.getSecret<Settings>('environment')).pipe(
-      switchMap((settings) => runDailyJobs(settings)),
-      tap((report) =>
+      switchMap((settings) => runJobs(settings)),
+      tap(({ daily }) =>
         console.log(
-          `[scheduler] ${report.date}: ${report.reminders} reminders, ${report.redelivered} redelivered`,
+          `[scheduler] ${daily.date}: ${daily.reminders} reminders, ${daily.redelivered} redelivered`,
         ),
       ),
-      map((report) => ({
+      map((reports) => ({
         status: 200,
-        body: { ok: true, ...report },
+        body: { ok: true, ...reports },
         headers: JSON_HEADERS,
       })),
       // 500 = the trigger retries (up to 10 times); the jobs are idempotent

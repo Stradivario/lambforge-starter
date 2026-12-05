@@ -6,31 +6,40 @@ import { join } from 'node:path';
 import { connectSocket } from './subscription-client';
 
 /**
- * The e2e harness: runs the BUILT bundle (`dist/main.js` - the artifact that
- * ships, not the TypeScript source) as a real server on a free port and talks
+ * The e2e harness: runs a BUILT bundle (each app's `dist/main.js` - the
+ * artifact that ships, not the TypeScript source) as a real server on a free port and talks
  * GraphQL to it over HTTP. Hermetic: in-memory persistence and pub/sub, no
  * internet, no MongoDB, no NATS. Behaviour is switched with environment variables, so every knob a
  * suite needs must stay env-driven.
  *
- *   const api = await startApi('api');
+ *   const api = await startApi('account');
  *   const { data, errors } = await api.graphql('{ viewer { role } }', {}, asUser('ada'));
  *   await api.stop();
  */
 const DIST = join(__dirname, '..', '..', 'dist');
 
 /**
- * Which built entry to run (lambforge.yaml explains the modes):
- *   api           - what the private `api` lambda runs: every domain,
- *                   trusting the `user` header (what the gateway forwards)
- *   subscriptions - what lambda `subscriptions` runs: WebSocket only
- *   local         - `gcli start`: every domain, HTTP + WebSocket, verifies
- *                   Bearer tokens. With in-memory persistence a flow that
- *                   crosses domains runs here (one process = one memory).
+ * Which built bundle to run - each app's OWN artifact (`apps/<app>/dist/main.js`,
+ * what its lambda runs) or the local all-in-one process:
+ *   account / admin / todos / notifications - the private subgraph lambdas:
+ *                   ONE app each, trusting the `user` header (what the
+ *                   gateway forwards)
+ *   subscriptions - lambda `subscriptions`: WebSocket only
+ *   local         - apps/api (`npm start`): every app's module, HTTP +
+ *                   WebSocket, verifies Bearer tokens. With in-memory
+ *                   persistence a flow that crosses apps runs here (one
+ *                   process = one memory).
  */
-export type Entry = 'api' | 'subscriptions' | 'local';
+export type Entry =
+  'account' | 'admin' | 'todos' | 'notifications' | 'subscriptions' | 'local';
+const app = (name: string) =>
+  join(__dirname, '..', '..', '..', name, 'dist', 'main.js');
 const BUNDLES: Record<Entry, string> = {
-  api: join(DIST, 'api.js'),
-  subscriptions: join(DIST, 'subscriptions.js'),
+  account: app('account'),
+  admin: app('admin'),
+  todos: app('todos'),
+  notifications: app('notifications'),
+  subscriptions: app('subscriptions'),
   local: join(DIST, 'local.js'),
 };
 

@@ -12,8 +12,8 @@
     "e2e": "npx playwright test",
     "clean": "rm -rf dist .parcel-cache",
     "introspect": "npx gapi schema introspect --collect-documents --collect-types",
-    "create": "npx @gapi/gcli lambda:create",
-    "deploy": "npx @gapi/gcli lambda:update"
+    "create": "npx gcli lambda:create",
+    "deploy": "npx gcli lambda:update"
   },
   "license": "MIT",
   "dependencies": {

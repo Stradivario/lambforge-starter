@@ -1,13 +1,11 @@
+/* Local development only: HTTP + the WebSocket of apps/subscriptions in one
+   process (`gcli start` / `npm start`). */
 import { PubSubProtocol } from '@rxdi/graphql-pubsub';
-
-import { ENVIRONMENT } from '@app/app.constants';
-import { SUBSCRIPTION_AUTH } from '@app/app.context';
+import { ENVIRONMENT, SUBSCRIPTION_AUTH } from '@starter/server';
 
 export const LambforgeConfig = {
   graphql: {
     path: ENVIRONMENT.GRAPHQL_API_ENDPOINT,
-    // The subscriptions lambda serves WebSockets only.
-    skipRouteRegistration: ENVIRONMENT.SUBSCRIPTIONS_ONLY,
   },
   pubsub: {
     // NATS carries every published event to whichever pod holds the

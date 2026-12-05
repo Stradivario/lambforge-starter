@@ -2,14 +2,14 @@ import { ApiServer, asUser, startApi } from './support/api-server';
 
 /**
  * Authorization end to end. Default deny: a resolver that is not in a role's
- * permission map (src/app/auth/permissions) is refused. New resolvers that
+ * permission map (packages/server/src/auth/permissions) is refused. New resolvers that
  * need a role get a case here.
  */
 describe('auth', () => {
   describe('a deployed subgraph, behind the gateway', () => {
     let api: ApiServer;
     beforeAll(async () => {
-      api = await startApi('api', {
+      api = await startApi('account', {
         PLATFORM_ADMIN_EMAIL: 'boss@example.com',
       });
     });
@@ -63,45 +63,48 @@ describe('auth', () => {
     });
   });
 
-  describe('the deployed entries', () => {
-    it('`api` serves every domain; a domain is a module, not a lambda', async () => {
-      const api = await startApi('api');
-      try {
-        const sdl = (
-          await api.graphql<{ _service: { sdl: string } }>(
+  describe('one app per lambda', () => {
+    it('each subgraph serves only its own domain', async () => {
+      const fields = async (
+        entry: 'account' | 'admin' | 'todos' | 'notifications',
+      ) => {
+        const api = await startApi(entry);
+        try {
+          const result = await api.graphql<{ _service: { sdl: string } }>(
             '{ _service { sdl } }',
-          )
-        ).data!._service.sdl;
-        for (const field of [
-          'me:',
-          'todos(',
-          'createTodo(',
-          'markNotificationRead(',
-          'adminOverview:',
-          'form(',
-          'runDailyJobs:',
-        ]) {
-          expect(sdl).toContain(field);
+          );
+          return result.data!._service.sdl;
+        } finally {
+          await api.stop();
         }
-      } finally {
-        await api.stop();
-      }
+      };
+      const [account, admin, todos, notifications] = await Promise.all([
+        fields('account'),
+        fields('admin'),
+        fields('todos'),
+        fields('notifications'),
+      ]);
+      expect(account).toMatch(/\n\s+me:/);
+      expect(account).toContain('form(');
+      expect(account).not.toContain('todos(');
+      expect(admin).toContain('adminOverview:');
+      expect(admin).not.toMatch(/\n\s+me:/);
+      expect(todos).toContain('createTodo(');
+      // the daily jobs are asked over NATS, never through the gateway
+      expect(todos).not.toContain('runDailyJobs');
+      expect(todos).not.toContain('adminOverview');
+      expect(notifications).toContain('markNotificationRead(');
+      expect(notifications).not.toContain('todos(');
+      // the one WebSocket server is apps/subscriptions
+      expect(notifications).not.toContain('notificationReceived');
+      expect(todos).not.toContain('todoChanged');
     });
 
-    it('only the scheduler (SYSTEM) may run the daily jobs', async () => {
-      const api = await startApi('api');
-      const RUN = 'mutation { runDailyJobs { reminders } }';
+    it("SYSTEM (the service key) reaches no person's data", async () => {
+      const api = await startApi('todos');
       const system = { user: JSON.stringify({ system: true }) };
-      const refusedWith = async (headers?: Record<string, string>) =>
-        (await api.graphql(RUN, {}, headers)).errors?.[0].message;
       // a failed expectation must still stop the server (or Jest never exits)
       try {
-        expect(await refusedWith()).toBe('Sign in required');
-        expect(await refusedWith(asUser('ada'))).toBe('Not allowed');
-        expect((await api.graphql(RUN, {}, system)).data).toEqual({
-          runDailyJobs: { reminders: 0 },
-        });
-        // ...and SYSTEM reaches nothing else
         const todos = await api.graphql('{ todos { id } }', {}, system);
         expect(todos.errors?.[0].message).toBe('Not allowed');
       } finally {
@@ -159,14 +162,6 @@ describe('auth', () => {
       expect(allowed).toEqual(
         expect.arrayContaining(['authorization', 'content-type', 'x-lang']),
       );
-    });
-
-    it('accepts the scheduler only with the right service key', async () => {
-      const RUN = 'mutation { runDailyJobs { reminders } }';
-      const wrong = await api.graphql(RUN, {}, { 'x-service-key': 'nope' });
-      expect(wrong.errors?.[0].message).toBe('Sign in required');
-      const right = await api.graphql(RUN, {}, { 'x-service-key': 'e2e-key' });
-      expect(right.data).toEqual({ runDailyJobs: { reminders: 0 } });
     });
   });
 });

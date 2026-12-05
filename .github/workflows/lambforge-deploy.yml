@@ -1,7 +1,7 @@
 name: Deploy (Lambforge)
 
-# Builds and deploys the lambdas (api,
-# subscriptions, gateway, scheduler, mcp, web) with
+# Builds and deploys the lambdas (account, admin, todos, notifications,
+# subscriptions, gateway, scheduler, mcp, web) - one app each - with
 # scripts/deploy-lambdas.mjs. Only the lambdas whose code changed are
 # deployed; "Run workflow" deploys the named ones, or all.
 #
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       lambdas:
-        description: 'Lambdas to deploy (space-separated: api subscriptions gateway scheduler mcp web; empty = all)'
+        description: 'Lambdas to deploy (space-separated: account admin todos notifications subscriptions gateway scheduler mcp web; empty = all)'
         required: false
         default: ''
 
@@ -42,7 +42,8 @@ env:
 jobs:
   deploy:
     name: Deploy
-    runs-on: ubuntu-latest
+    # pinned: ubuntu-latest moved to 26.04, which some tools do not support yet
+    runs-on: ubuntu-24.04
     if: "vars.LAMBFORGE_PROJECT_ID != '' && !contains(github.event.head_commit.message, '[ci-skip]')"
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +53,18 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Cache node_modules
+        id: modules
+        uses: actions/cache@v4
+        with:
+          # every workspace's node_modules; an exact lockfile match skips npm ci
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+          key: ${{ runner.os }}-node24-modules-${{ hashFiles('package-lock.json') }}
       - name: Install
+        if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Pick the lambdas to deploy
@@ -72,19 +84,31 @@ jobs:
           changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
           echo "$changed"
           pick=""
-          if echo "$changed" | grep -qE '^(packages/shared/|package-lock.json|lambforge.project.json|scripts/deploy-lambdas.mjs|\.github/workflows/lambforge-deploy.yml)'; then
+          if echo "$changed" | grep -qE '^(packages/shared/|packages/server/|package-lock.json|lambforge.project.json|scripts/deploy-lambdas.mjs|\.github/workflows/lambforge-deploy.yml)'; then
             pick=""                                      # shared code: all
           else
-            echo "$changed" | grep -q '^apps/api/' && pick="$pick api subscriptions"
+            echo "$changed" | grep -q '^apps/account/' && pick="$pick account"
+            echo "$changed" | grep -q '^apps/admin/' && pick="$pick admin"
+            echo "$changed" | grep -q '^apps/todos/' && pick="$pick todos"
+            echo "$changed" | grep -q '^apps/notifications/' && pick="$pick notifications"
+            echo "$changed" | grep -q '^apps/subscriptions/' && pick="$pick subscriptions"
             echo "$changed" | grep -q '^apps/gateway/' && pick="$pick gateway"
             echo "$changed" | grep -q '^apps/scheduler/' && pick="$pick scheduler"
             # the MCP server reads the schema at start: any API change redeploys it
-            echo "$changed" | grep -qE '^apps/(mcp|api)/' && pick="$pick mcp"
+            echo "$changed" | grep -qE '^apps/(mcp|account|admin|todos|notifications|subscriptions)/' && pick="$pick mcp"
             echo "$changed" | grep -q '^apps/frontend/' && pick="$pick web"
+            # nothing a lambda is built from (docs, skills, apps/api - local
+            # only): no deploy at all. An empty list means ALL to
+            # deploy-lambdas.mjs, so say it explicitly.
+            if [ -z "$pick" ]; then
+              echo "No lambda changed: nothing to deploy"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           echo "lambdas=$pick" >> "$GITHUB_OUTPUT"
 
       - name: Log in to Lambforge
+        if: steps.pick.outputs.skip != 'true'
         env:
           LAMBFORGE_API_TOKEN: ${{ secrets.LAMBFORGE_API_TOKEN }}
         run: |
@@ -92,14 +116,16 @@ jobs:
             echo "::error::Repository secret LAMBFORGE_API_TOKEN is not set"
             exit 1
           fi
-          npx @gapi/gcli login --ci --token "$LAMBFORGE_API_TOKEN" --url "$LAMBFORGE_API_URL"
-          npx @gapi/gcli project:use "$LAMBFORGE_PROJECT_ID"
-          npx @gapi/gcli lambda:list > /dev/null   # fail here if the token is wrong
+          npx gcli login --ci --token "$LAMBFORGE_API_TOKEN" --url "$LAMBFORGE_API_URL"
+          npx gcli project:use "$LAMBFORGE_PROJECT_ID"
+          npx gcli lambda:list > /dev/null   # fail here if the token is wrong
 
       - name: Deploy
+        if: steps.pick.outputs.skip != 'true'
         run: node scripts/deploy-lambdas.mjs ${{ steps.pick.outputs.lambdas }}
 
       - name: Smoke test through the gateway
+        if: steps.pick.outputs.skip != 'true'
         run: |
           for i in $(seq 1 12); do
             body=$(curl -s -m 20 -X POST "https://functions.lambforge.com/$LAMBFORGE_PROJECT_ID/gateway" \

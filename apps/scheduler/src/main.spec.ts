@@ -1,25 +1,28 @@
 import { firstValueFrom } from 'rxjs';
 
-import handler, { RUN_DAILY_JOBS, runDailyJobs } from './main';
+import handler, { Bus, Connect, JOBS_SUBJECT, runJobs } from './main';
 
-const REPORT = {
-  date: '2026-12-01',
-  reminders: 3,
-  redelivered: 1,
-};
-const SETTINGS = {
-  GATEWAY_URL: 'https://gw.example/gateway',
-  SERVICE_KEY: 'key',
-};
+const DAILY = { date: '2026-12-01', reminders: 3, redelivered: 1 };
 
-/** `fetch` is the boundary: a fake that records the call and answers. */
-const answering = (body: object, status = 200) => {
-  const calls: { url: string; init: RequestInit }[] = [];
-  const request = (async (url: string, init: RequestInit) => {
-    calls.push({ url, init });
-    return { status, json: async () => body };
-  }) as never as typeof fetch;
-  return { calls, request };
+/** NATS is the boundary: a fake bus that records what was asked. */
+const bus = (answers: Record<string, unknown>) => {
+  const asked: { subject: string; timeout: number }[] = [];
+  let closed = false;
+  const fake: Bus = {
+    request: async (subject, _data, timeout) => {
+      asked.push({ subject, timeout });
+      if (!(subject in answers)) throw new Error('503 no responders');
+      const answer = answers[subject] as { failed?: string };
+      // what @rxdi/nats throws for a handler that failed in the API
+      if (answer.failed) throw new Error(`${subject}: ${answer.failed}`);
+      return answer;
+    },
+    close: async () => {
+      closed = true;
+    },
+  };
+  const connect: Connect = async () => fake;
+  return { asked, connect, closed: () => closed };
 };
 
 describe('scheduler', () => {
@@ -29,35 +32,42 @@ describe('scheduler', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('asks the gateway to run the daily jobs, as the service', async () => {
-    const { calls, request } = answering({ data: { runDailyJobs: REPORT } });
-    expect(await firstValueFrom(runDailyJobs(SETTINGS, request))).toEqual(
-      REPORT,
+  it('asks the daily jobs over NATS; closes the connection', async () => {
+    const b = bus({ [`${JOBS_SUBJECT}.daily`]: DAILY });
+    expect(
+      await firstValueFrom(
+        runJobs({ NATS_SERVER_URI: 'nats://n:4222' }, b.connect),
+      ),
+    ).toEqual({ daily: DAILY });
+    expect(b.asked.map((a) => a.subject)).toEqual(['starter.jobs.daily']);
+    expect(b.closed()).toBe(true);
+  });
+
+  it('a job that failed in the API is a failure', async () => {
+    const b = bus({
+      [`${JOBS_SUBJECT}.daily`]: { failed: 'Mongo down' },
+    });
+    await expect(
+      firstValueFrom(runJobs({ NATS_SERVER_URI: 'nats://n:4222' }, b.connect)),
+    ).rejects.toThrow('starter.jobs.daily: Mongo down');
+    // the trigger retries (500)
+    expect(b.asked).toHaveLength(1);
+    expect(b.closed()).toBe(true);
+  });
+
+  it('nobody answering is a failure too', async () => {
+    const b = bus({});
+    await expect(
+      firstValueFrom(runJobs({ NATS_SERVER_URI: 'nats://n:4222' }, b.connect)),
+    ).rejects.toThrow('no responders');
+  });
+
+  it('does not connect without NATS_SERVER_URI', async () => {
+    const b = bus({});
+    await expect(firstValueFrom(runJobs({}, b.connect))).rejects.toThrow(
+      'NATS_SERVER_URI',
     );
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe('https://gw.example/gateway');
-    expect(calls[0].init.headers).toMatchObject({ 'x-service-key': 'key' });
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({
-      query: RUN_DAILY_JOBS,
-    });
-  });
-
-  it('a refusal of the API is a failure (GraphQL errors arrive with 200)', async () => {
-    const { request } = answering({
-      data: null,
-      errors: [{ message: 'Not allowed' }],
-    });
-    await expect(
-      firstValueFrom(runDailyJobs(SETTINGS, request)),
-    ).rejects.toThrow('Not allowed');
-  });
-
-  it('does not call anything without its settings', async () => {
-    const { calls, request } = answering({});
-    await expect(
-      firstValueFrom(runDailyJobs({ GATEWAY_URL: '' }, request)),
-    ).rejects.toThrow('GATEWAY_URL and SERVICE_KEY');
-    expect(calls).toEqual([]);
+    expect(b.asked).toEqual([]);
   });
 
   it('answers 500 when it fails, so the trigger retries', async () => {

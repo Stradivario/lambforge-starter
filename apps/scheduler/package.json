@@ -4,16 +4,17 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "build": "npx @gapi/gcli build",
+    "build": "npx gcli build",
     "lint": "npx eslint ./src",
     "lint-fix": "npx eslint ./src --fix",
     "typecheck": "npx tsc -p tsconfig.json --noEmit",
     "test": "npx jest",
-    "create": "npm run build && npx @gapi/gcli lambda:create",
-    "deploy": "npm run build && npx @gapi/gcli lambda:update"
+    "create": "npm run build && npx gcli lambda:create",
+    "deploy": "npm run build && npx gcli lambda:update"
   },
   "license": "MIT",
   "dependencies": {
+    "@rxdi/nats": "^0.7.264",
     "rxjs": "^7.8.1"
   }
 }

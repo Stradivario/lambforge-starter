@@ -30,7 +30,7 @@ function:
   federation: true
   # Lambda ROUTES (not package names) of the subgraphs to compose. A new
   # subgraph: deploy it, add its route here, redeploy the gateway only.
-  subgraphs: ['api']
+  subgraphs: ['account', 'admin', 'todos', 'notifications']
   uploadAsZip: true
   scaleOptions:
     minCpu: 30

@@ -24,7 +24,10 @@ function workspacePackages() {
     if (!dir.isDirectory() || !existsSync(manifest) || !existsSync(entry)) {
       continue;
     }
-    map[`^${JSON.parse(readFileSync(manifest, 'utf8')).name}$`] = entry;
+    const name = JSON.parse(readFileSync(manifest, 'utf8')).name;
+    map[`^${name}$`] = entry;
+    // a subpath entry (`@starter/server/storage`) -> its source folder
+    map[`^${name}/(.*)$`] = join(PACKAGES, dir.name, 'src', '$1');
   }
   return map;
 }

@@ -1,0 +1,36 @@
+{
+  "name": "@starter/todos",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lambda `todos` - the example domain: a person's todos; the daily job (NATS starter.jobs.daily).",
+  "main": "index.js",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "npx gcli build && cp dist/main.js index.js",
+    "lint": "npx eslint ./src",
+    "lint-fix": "npx eslint ./src --fix",
+    "typecheck": "npx tsc -p tsconfig.json --noEmit",
+    "test": "npx jest --passWithNoTests",
+    "deploy": "npm run build && npx gcli lambda:update"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@gapi/ac": "^1.8.261",
+    "@gapi/core": "^1.8.294",
+    "@rxdi/altair": "^0.7.264",
+    "@rxdi/graphql-pubsub": "^0.7.264",
+    "@rxdi/nats": "^0.7.264",
+    "@starter/server": "*",
+    "@starter/shared": "*",
+    "jose": "^5.10.0",
+    "mongodb": "^7.1.0",
+    "rxjs": "^7.8.1",
+    "web-push": "3.6.7"
+  },
+  "devDependencies": {
+    "@types/web-push": "^3.6.4"
+  }
+}

@@ -6,10 +6,11 @@ import { connectSocket, settle } from './support/subscription-client';
 import { startTokenIssuer, TokenIssuer } from './support/token-issuer';
 
 /**
- * The DEPLOYED shape of the notification pipeline: two lambdas, one MongoDB,
- * one NATS. `api` causes a notice and delivers it (the outbox row, the
- * inbox, the person's live channel on NATS); `subscriptions` pushes it to
- * the socket it holds.
+ * The DEPLOYED shape of the notification pipeline: four lambdas, one
+ * MongoDB, one NATS. `account` records the person, `admin` causes a notice
+ * (the outbox row + a nudge on the central subject), `notifications` claims
+ * and delivers it (the inbox + the person's live channel), `subscriptions`
+ * pushes it to the socket it holds.
  *
  * Needs a real NATS and MongoDB - skipped without them:
  *   E2E_NATS_URI=nats://localhost:4222 E2E_MONGO_URI=mongodb://localhost:27017 npx nx e2e api
@@ -21,7 +22,9 @@ const maybe = NATS && MONGO ? describe : describe.skip;
 
 maybe('the notification pipeline across lambdas (NATS + MongoDB)', () => {
   let issuer: TokenIssuer;
-  let api: ApiServer;
+  let account: ApiServer;
+  let admin: ApiServer;
+  let notifications: ApiServer;
   let subscriptions: ApiServer;
   const database = `starter-e2e-${randomUUID().slice(0, 8)}`;
 
@@ -35,13 +38,17 @@ maybe('the notification pipeline across lambdas (NATS + MongoDB)', () => {
       PLATFORM_ADMIN_EMAIL: 'boss@example.com',
       ...issuer.env,
     };
-    [api, subscriptions] = await Promise.all([
-      startApi('api', shared),
+    [account, admin, notifications, subscriptions] = await Promise.all([
+      startApi('account', shared),
+      startApi('admin', shared),
+      startApi('notifications', shared),
       startApi('subscriptions', shared),
     ]);
   }, 60_000);
   afterAll(async () => {
-    await Promise.all([api, subscriptions].map((a) => a?.stop()));
+    await Promise.all(
+      [account, admin, notifications, subscriptions].map((a) => a?.stop()),
+    );
     await issuer?.stop();
     // in a plain Node process: the driver refuses Jest's environment
     execFileSync(process.execPath, [
@@ -54,10 +61,10 @@ maybe('the notification pipeline across lambdas (NATS + MongoDB)', () => {
     ]);
   });
 
-  it('an announcement made on `api` reaches the inbox and the socket on `subscriptions`', async () => {
+  it('an announcement made on `admin` reaches the inbox and the socket through `notifications`', async () => {
     // Ana signed in once (her account is recorded), her socket is elsewhere
     const ana = asUser('ana', { name: 'Ana' });
-    await api.graphql('{ me { viewer { id } } }', {}, ana);
+    await account.graphql('{ me { viewer { id } } }', {}, ana);
     const socket = await connectSocket(
       subscriptions.wsUrl,
       (await issuer.bearer('ana')).authorization,
@@ -68,7 +75,7 @@ maybe('the notification pipeline across lambdas (NATS + MongoDB)', () => {
     await settle();
 
     const boss = asUser('boss', { name: 'Boss' });
-    const sent = await api.graphql<{ adminAnnounce: number }>(
+    const sent = await admin.graphql<{ adminAnnounce: number }>(
       'mutation ($input: AnnouncementInput!) { adminAnnounce(input: $input) }',
       {
         input: {
@@ -91,7 +98,7 @@ maybe('the notification pipeline across lambdas (NATS + MongoDB)', () => {
         },
       },
     });
-    const inbox = await api.graphql<{
+    const inbox = await notifications.graphql<{
       notifications: { items: { type: string }[] };
     }>('{ notifications { items { type } } }', {}, ana);
     expect(inbox.data!.notifications.items).toEqual([{ type: 'ANNOUNCEMENT' }]);

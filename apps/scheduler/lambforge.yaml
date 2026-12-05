@@ -1,20 +1,19 @@
 # =============================================================================
 # The scheduler - a scale-to-zero cron lambda (skill `cron-function`). The
-# time trigger below is the ONLY clock of the product: once a day it calls
-# `runDailyJobs` on the API through the gateway, proving itself with the
-# service key of the `environment` secret (SERVICE_KEY). The gateway turns
-# that key into the SYSTEM caller, which may run the daily jobs and nothing
-# else.
+# time trigger below is the ONLY clock of the product: once a day it asks
+# the apps over NATS (request / reply, inside the project - no gateway, no
+# service key):
+#   `starter.jobs.daily` -> `todos` (apps/todos/src/todos/todos.jobs.responder.ts):
+#     each person is reminded once a day of their due / overdue todos
+#     (TODOS_DUE - the bell, push and e-mail, as their settings say), and
+#     whatever the notification outbox still holds is delivered
+# One pod answers (a queue group); the jobs are idempotent, so a retried or
+# repeated run is safe. A new recurring job: a responder in the app that
+# owns the data + a line in JOBS (src/main.ts) - never a timer inside an app.
+# Needs NATS_SERVER_URI in the `environment` secret.
 #
-# All the work happens in the API (apps/api/src/app/todos/todos.jobs.ts) and
-# is idempotent, so a retried or repeated run is safe:
-#   - each person is reminded once a day of their due / overdue todos
-#     (TODOS_DUE - the bell, push and e-mail, as their settings say)
-#   - whatever the notification outbox still holds is delivered
-# A new recurring job: a method there, called from `runDailyJobs` (skill
-# `cron-function`) - never a timer inside the API.
-#
-# Run it by hand: `npx gcli lambda:test --name scheduler`.
+# No manual run: it is private, and `gcli lambda:test` calls the public URL.
+# Read the `[scheduler]` log after the trigger's time.
 # =============================================================================
 function:
   name: scheduler

@@ -6,7 +6,7 @@
   "tags": ["type:lambda", "kind:federation-gateway"],
   "targets": {
     "build": {
-      "command": "npx @gapi/gcli build",
+      "command": "npx gcli build",
       "options": { "cwd": "{projectRoot}" },
       "outputs": ["{projectRoot}/index.js"],
       "cache": true

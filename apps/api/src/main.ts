@@ -1,14 +1,16 @@
+// The flags first: set before any module reads the environment.
+import './mode';
+
 import { Bootstrap } from '@gapi/core';
+import { ENVIRONMENT } from '@starter/server';
 
-import { ENVIRONMENT } from '@app/app.constants';
-import { AppModule } from '@app/app.module';
+import { AppModule } from './app.module';
 
-/* The Lambforge runtime applies this export to its own server (graphql path,
-   CORS); locally the same object goes to CoreModule.forRoot(). */
-export { LambforgeConfig } from '@config';
+/* Important: `gcli start` sets up CoreModule.forRoot() with it. */
+export { LambforgeConfig } from './config';
 
 Bootstrap(AppModule).subscribe(() => {
   const url = `http://localhost:${ENVIRONMENT.GRAPHQL_API_PORT}${ENVIRONMENT.GRAPHQL_API_ENDPOINT}`;
-  console.log(`[api] started at ${url}`);
+  console.log(`[api] local: every app in one process, ${url}`);
   console.log(`[api] test query ${url}?query={status{status}}`);
 });

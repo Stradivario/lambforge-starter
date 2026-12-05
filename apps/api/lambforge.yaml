@@ -1,48 +1,16 @@
 # =============================================================================
-# One source, two lambdas - picked at deploy time by API_MODE (gcli resolves
-# the !switch tags from its own environment):
-#
-#   api           -> api            PRIVATE subgraph behind apps/gateway:
-#                                   every domain (account, todos,
-#                                   notifications), trusts the `user` header
-#   subscriptions -> subscriptions  PUBLIC  WebSocket only: live
-#                                   notifications and todo changes; every
-#                                   socket proves who it is with its own token
-#   local (default)-> src/main.ts   what `gcli start` / `gcli build` run for
-#                                   local dev: every domain, HTTP + WebSocket
-#                                   in ONE process (verifies the Bearer token
-#                                   itself, trusts no header). NEVER deployed.
-#
-# The running pod never sees API_MODE: each mode has its own entry file
-# (src/main.<mode>.ts) that sets its flags (src/modes/<mode>.ts) before the
-# app loads. The two meet over NATS: `api` publishes, `subscriptions`
-# delivers to the sockets it holds. A domain that grows gets its own lambda:
-# a mode + a case in every !switch below + a subgraph in apps/gateway (skill
-# `federation-gateway`, "Split a domain into its own lambda").
-# Deploy: `npm run deploy` at the repo root (or deploy:<mode> here).
+# NOT DEPLOYED. Local development: every app's module in ONE process on
+# :9000, HTTP + WebSocket (verifies the Bearer token itself, trusts no
+# header) - `npm start` and the API e2e (dist/local.js). Every lambda is its
+# own app: apps/account, admin, todos, notifications (private subgraphs) and
+# apps/subscriptions (the one public WebSocket server).
+# This file only gives `gcli start` / `gcli build` their bundler settings.
 # =============================================================================
 
-.mode: &mode { var: API_MODE, default: local }
-
 function:
-  name: !switch
-    <<: *mode
-    cases:
-      local: api
-      api: api
-      subscriptions: subscriptions
-  route: !switch
-    <<: *mode
-    cases:
-      local: api
-      api: api
-      subscriptions: subscriptions
-  file: !switch
-    <<: *mode
-    cases:
-      local: ./src/main.ts
-      api: ./src/main.api.ts
-      subscriptions: ./src/main.subscriptions.ts
+  name: api-local
+  route: api-local
+  file: ./src/main.ts
   script: build.sh
   package: package.json
   configs: []
@@ -57,22 +25,10 @@ function:
   secrets: ['environment']
   envSecrets: ['environment']
   env: nodejs-graphql
-  # The subgraphs: only the gateway reaches them - that is why the `user`
-  # header can be trusted. subscriptions: browsers connect to it directly.
-  network: !switch
-    <<: *mode
-    cases:
-      local: ['private']
-      api: ['private']
-      subscriptions: ['public']
+  network: ['private']
   # GET = introspection, OPTIONS = CORS preflight. A WebSocket upgrade is an
   # HTTP GET.
-  method: !switch
-    <<: *mode
-    cases:
-      local: ['GET', 'POST', 'OPTIONS']
-      api: ['GET', 'POST', 'OPTIONS']
-      subscriptions: ['GET']
+  method: ['GET', 'POST', 'OPTIONS']
   uploadAsZip: true
   scaleOptions:
     minCpu: 30
@@ -85,13 +41,7 @@ function:
     maxScale: 3
     targetCpu: 90
     executorType: newdeploy
-    # WebSockets are long-lived: a longer idle window for the subscriptions pod.
-    idleTimeout: !switch
-      <<: *mode
-      cases:
-        local: 120
-        api: 120
-        subscriptions: 300
+    idleTimeout: 120
     concurrency: 500
     functionTimeout: 60
     specializationTimeout: 120

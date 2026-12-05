@@ -1,0 +1,86 @@
+# =============================================================================
+# Lambda `admin` - a PRIVATE federation subgraph behind apps/gateway:
+# the platform admin panel.
+# Its own app: src/mode.ts (its flags), config.ts, app.module.ts, main.ts.
+# Deploy: `npm run deploy -- admin` at the repo root.
+# =============================================================================
+function:
+  name: admin
+  route: admin
+  file: ./src/main.ts
+  script: build.sh
+  package: package.json
+  configs: []
+  # Secret `environment` (create it once, values on the dashboard's Secrets
+  # page): MONGO_URI, NATS_SERVER_URI, FIREBASE_PROJECT_ID, SERVICE_KEY,
+  # APP_URL, and optionally RESEND_API_KEY, MAIL_FROM, PLATFORM_ADMIN_EMAIL,
+  # WEB_PUSH_VAPID_PUBLIC_KEY / _PRIVATE_KEY / WEB_PUSH_SUBJECT
+  # (docs/features/deployment.md). Changing a value restarts every lambda
+  # that mounts the secret - no redeploy needed.
+  # `secrets` mounts it; `envSecrets` copies its keys into process.env BEFORE
+  # the bundle loads (app.constants.ts and auth.config.ts read them at import).
+  secrets: ['environment']
+  envSecrets: ['environment']
+  env: nodejs-graphql
+  # A subgraph: only the gateway reaches it - that is why the `user` header
+  # can be trusted.
+  network: ['private']
+  # GET = introspection, OPTIONS = CORS preflight. A WebSocket upgrade is an
+  # HTTP GET.
+  method: ['GET', 'POST', 'OPTIONS']
+  uploadAsZip: true
+  scaleOptions:
+    minCpu: 30
+    maxCpu: 500
+    minMemory: 64
+    maxMemory: 192
+    # 1 = always warm. Raise minScale/maxScale (and add `spread: machines`)
+    # when the app serves real traffic.
+    minScale: 1
+    maxScale: 3
+    targetCpu: 90
+    executorType: newdeploy
+    idleTimeout: 120
+    concurrency: 500
+    functionTimeout: 60
+    specializationTimeout: 120
+
+environment:
+  name: nodejs-graphql
+  image: rxdi/fission-nodejs-graphql:0.0.103
+  builder: rxdi/fission-node-builder:1.0.10
+  poolSize: 0
+  minCpu: 0
+  maxCpu: 0
+  minMemory: 0
+  maxMemory: 0
+  region: EU_CENTRAL
+
+options:
+  bundler:
+    watch: ['src']
+    outfile: 'dist/main.js'
+    bundle: true
+    minify: false
+    target: node24
+    # Shipped by the runtime image - a second bundled copy breaks decorators
+    # and DI. Everything else (mongodb, jose, @gapi/ac, @starter/shared) is
+    # bundled into the archive.
+    external:
+      - '@gapi/core'
+      - '@rxdi/core'
+      - '@rxdi/graphql'
+      - '@rxdi/graphql-pubsub'
+      - '@rxdi/graphql-rabbitmq-subscriptions'
+      - '@rxdi/hapi'
+      - '@rxdi/nats'
+      - '@rxdi/rabbitmq-pubsub'
+      - '@hapi/hapi'
+      - '@hapi/boom'
+      - '@hapi/inert'
+      - '@abraham/reflection'
+      - 'graphql'
+      - 'graphql-subscriptions'
+      - 'subscriptions-transport-ws'
+      - 'reflect-metadata'
+      - 'rxjs'

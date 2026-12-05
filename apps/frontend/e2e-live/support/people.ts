@@ -91,13 +91,6 @@ export const callApi = async <T>(
   return body.data;
 };
 
-/** What the scheduler lambda does once a day (`x-service-key` -> SYSTEM). */
-export const runDailyJobs = () =>
-  callApi<{ runDailyJobs: Record<string, number> }>(
-    { 'x-service-key': live().serviceKey },
-    'mutation { runDailyJobs { date reminders redelivered } }',
-  );
-
 export async function signIn(
   browser: Browser,
   uid: string,

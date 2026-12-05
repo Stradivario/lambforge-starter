@@ -81,7 +81,7 @@ replace it", and skill `add-feature`.
 
 ## Deploy to Lambforge
 
-1. `npx @gapi/gcli login`, `npx @gapi/gcli project:list`, and put your
+1. `npx gcli login`, `npx gcli project:list`, and put your
    project id into [`lambforge.project.json`](lambforge.project.json).
 2. Install NATS (marketplace plugin) and MongoDB (plugin or Atlas) in the
    project.

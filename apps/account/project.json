@@ -1,0 +1,61 @@
+{
+  "name": "account",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/account/src",
+  "tags": [
+    "type:lambda",
+    "kind:graphql"
+  ],
+  "targets": {
+    "build": {
+      "command": "npm run build",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "outputs": [
+        "{projectRoot}/dist",
+        "{projectRoot}/index.js"
+      ],
+      "cache": true,
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "lint": {
+      "command": "npx eslint ./src",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "lint-fix": {
+      "command": "npx eslint ./src --fix",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "cache": false
+    },
+    "typecheck": {
+      "command": "npx tsc -p tsconfig.json --noEmit",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": [
+        "^build"
+      ],
+      "cache": true
+    },
+    "test": {
+      "command": "npx jest --passWithNoTests",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "deploy": {
+      "command": "npm run deploy",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

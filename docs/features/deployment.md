@@ -47,7 +47,7 @@ several `API_MODE`s. The script (or `npm run deploy:api` /
 
 ## First-time setup
 
-1. `npx @gapi/gcli login`, `npx @gapi/gcli project:list`, then put your
+1. `npx gcli login`, `npx gcli project:list`, then put your
    project id into `lambforge.project.json` (`"projectId"`).
 2. Check the plan: the runtime / builder image tags in the yamls must be
    allowed, and five environments must fit.

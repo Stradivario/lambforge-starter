@@ -1,4 +1,5 @@
 import { ApiServer, startApi } from './support/api-server';
+import { jobsEnv, runScheduler, withNats } from './support/jobs';
 import {
   CREATE_TODO,
   DELETE_TODO,
@@ -27,12 +28,14 @@ interface Todo {
 describe('todos', () => {
   let issuer: TokenIssuer;
   let api: ApiServer;
+  // NATS when E2E_NATS_URI is set: the scheduler asks the daily job over it
+  const jobs = jobsEnv();
   beforeAll(async () => {
     issuer = await startTokenIssuer();
     api = await startApi('local', {
       ...issuer.env,
+      ...jobs,
       FIXED_TODAY: '2026-12-01',
-      SERVICE_KEY: 'e2e-key',
     });
   });
   afterAll(async () => {
@@ -115,48 +118,49 @@ describe('todos', () => {
     }
   });
 
-  it('the daily job reminds of what is due - once a day, through the pipeline', async () => {
-    const id = uid('ada');
-    const ada = people(api, issuer)(id);
-    await ada('{ me { viewer { id } } }');
-    await ada(CREATE_TODO, {
-      input: { title: 'Pay the invoice', dueDate: '2026-12-02' },
-    });
-    await ada(CREATE_TODO, {
-      input: { title: 'Overdue', dueDate: '2026-11-20' },
-    });
-    await ada(CREATE_TODO, {
-      input: { title: 'Later', dueDate: '2026-12-20' },
-    });
-    await ada(CREATE_TODO, {
-      input: { title: 'Quiet', dueDate: '2026-12-01', remind: false },
-    });
+  // asked over NATS like the deployed scheduler: needs E2E_NATS_URI (`npm run infra`)
+  withNats(
+    'the daily job reminds of what is due - once a day, through the pipeline',
+    async () => {
+      const id = uid('ada');
+      const ada = people(api, issuer)(id);
+      await ada('{ me { viewer { id } } }');
+      await ada(CREATE_TODO, {
+        input: { title: 'Pay the invoice', dueDate: '2026-12-02' },
+      });
+      await ada(CREATE_TODO, {
+        input: { title: 'Overdue', dueDate: '2026-11-20' },
+      });
+      await ada(CREATE_TODO, {
+        input: { title: 'Later', dueDate: '2026-12-20' },
+      });
+      await ada(CREATE_TODO, {
+        input: { title: 'Quiet', dueDate: '2026-12-01', remind: false },
+      });
 
-    const RUN = 'mutation { runDailyJobs { date reminders } }';
-    const run = () => api.graphql(RUN, {}, { 'x-service-key': 'e2e-key' });
-    const first = await run();
-    expect(first.data).toMatchObject({ runDailyJobs: { date: '2026-12-01' } });
-    expect(
-      (first.data as { runDailyJobs: { reminders: number } }).runDailyJobs
-        .reminders,
-    ).toBeGreaterThanOrEqual(1);
+      // the scheduler lambda's own code, over NATS (request / reply)
+      const run = () => runScheduler(jobs);
+      const first = await run();
+      expect(first.daily.date).toBe('2026-12-01');
+      expect(first.daily.reminders).toBeGreaterThanOrEqual(1);
 
-    const inbox = await ada<{
-      notifications: {
-        items: { type: string; count: number; subject: string }[];
-      };
-    }>('{ notifications { items { type count subject } } }');
-    expect(inbox.notifications.items).toEqual([
-      { type: 'TODOS_DUE', count: 2, subject: 'Overdue' },
-    ]);
-    // a second run the same day tells nobody again
-    await run();
-    expect(
-      (
-        await ada<{ notifications: { items: unknown[] } }>(
-          '{ notifications { items { type } } }',
-        )
-      ).notifications.items,
-    ).toHaveLength(1);
-  });
+      const inbox = await ada<{
+        notifications: {
+          items: { type: string; count: number; subject: string }[];
+        };
+      }>('{ notifications { items { type count subject } } }');
+      expect(inbox.notifications.items).toEqual([
+        { type: 'TODOS_DUE', count: 2, subject: 'Overdue' },
+      ]);
+      // a second run the same day tells nobody again
+      await run();
+      expect(
+        (
+          await ada<{ notifications: { items: unknown[] } }>(
+            '{ notifications { items { type } } }',
+          )
+        ).notifications.items,
+      ).toHaveLength(1);
+    },
+  );
 });

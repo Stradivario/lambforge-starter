@@ -40,6 +40,10 @@
   */
     activity: Array<IActivity>;
     /**
+    description: A form definition in the caller language: fields, options, rules
+  */
+    form: IFormDefinition;
+    /**
     description: Platform admins: the platform at a glance
   */
     adminOverview: IAdminOverview;
@@ -55,10 +59,6 @@
     description: Platform admins: the audit trail of everyone
   */
     adminActivity: Array<IAdminActivity>;
-    /**
-    description: A form definition in the caller language: fields, options, rules
-  */
-    form: IFormDefinition;
     /**
     description: The caller's todos: open first, the nearest due date first
   */
@@ -161,6 +161,94 @@
     description: The specifics
   */
     detail?: string | null;
+}
+
+  /**
+    description: A form defined on the server (@starter/shared forms): rendered by the page, validated by both with the same rules
+  */
+  export interface IFormDefinition {
+    __typename?: "FormDefinition";
+    /**
+    description: Form name
+  */
+    name: string;
+    fields: Array<IFormField>;
+}
+
+  
+  export interface IFormField {
+    __typename?: "FormField";
+    /**
+    description: The input field it fills
+  */
+    name: string;
+    type: IFormFieldTypeEnum;
+    /**
+    description: In the caller language
+  */
+    label: string;
+    placeholder?: string | null;
+    hint?: string | null;
+    required: boolean;
+    min?: number | null;
+    max?: number | null;
+    maxLength?: number | null;
+    /**
+    description: A regular expression the value must match
+  */
+    pattern?: string | null;
+    /**
+    description: Fixed options (empty when the page supplies them)
+  */
+    options: Array<IFormOption>;
+    optionsFrom?: IFormOptionSourceEnum | null;
+    visibleWhen?: IFormCondition | null;
+    /**
+    description: The starting value
+  */
+    value?: string | null;
+    /**
+    description: Half a row on a wide screen
+  */
+    half: boolean;
+}
+
+export   /**
+    description: How a field is entered
+  */
+  type IFormFieldTypeEnum = 'TEXT' | 'TEXTAREA' | 'NUMBER' | 'MONEY' | 'DATE' | 'EMAIL' | 'SELECT' | 'CHECKBOX';
+
+  
+  export interface IFormOption {
+    __typename?: "FormOption";
+    /**
+    description: Sent value
+  */
+    value: string;
+    /**
+    description: Shown label
+  */
+    label: string;
+}
+
+export   /**
+    description: Options the page fills from its own data
+  */
+  type IFormOptionSourceEnum = 'USERS';
+
+  /**
+    description: Shown only while another field has one of these values
+  */
+  export interface IFormCondition {
+    __typename?: "FormCondition";
+    /**
+    description: The other field
+  */
+    field: string;
+    /**
+    description: Its values
+  */
+    in: Array<string>;
 }
 
   
@@ -315,94 +403,6 @@
     description: The specifics
   */
     detail?: string | null;
-}
-
-  /**
-    description: A form defined on the server (@starter/shared forms): rendered by the page, validated by both with the same rules
-  */
-  export interface IFormDefinition {
-    __typename?: "FormDefinition";
-    /**
-    description: Form name
-  */
-    name: string;
-    fields: Array<IFormField>;
-}
-
-  
-  export interface IFormField {
-    __typename?: "FormField";
-    /**
-    description: The input field it fills
-  */
-    name: string;
-    type: IFormFieldTypeEnum;
-    /**
-    description: In the caller language
-  */
-    label: string;
-    placeholder?: string | null;
-    hint?: string | null;
-    required: boolean;
-    min?: number | null;
-    max?: number | null;
-    maxLength?: number | null;
-    /**
-    description: A regular expression the value must match
-  */
-    pattern?: string | null;
-    /**
-    description: Fixed options (empty when the page supplies them)
-  */
-    options: Array<IFormOption>;
-    optionsFrom?: IFormOptionSourceEnum | null;
-    visibleWhen?: IFormCondition | null;
-    /**
-    description: The starting value
-  */
-    value?: string | null;
-    /**
-    description: Half a row on a wide screen
-  */
-    half: boolean;
-}
-
-export   /**
-    description: How a field is entered
-  */
-  type IFormFieldTypeEnum = 'TEXT' | 'TEXTAREA' | 'NUMBER' | 'MONEY' | 'DATE' | 'EMAIL' | 'SELECT' | 'CHECKBOX';
-
-  
-  export interface IFormOption {
-    __typename?: "FormOption";
-    /**
-    description: Sent value
-  */
-    value: string;
-    /**
-    description: Shown label
-  */
-    label: string;
-}
-
-export   /**
-    description: Options the page fills from its own data
-  */
-  type IFormOptionSourceEnum = 'USERS';
-
-  /**
-    description: Shown only while another field has one of these values
-  */
-  export interface IFormCondition {
-    __typename?: "FormCondition";
-    /**
-    description: The other field
-  */
-    field: string;
-    /**
-    description: Its values
-  */
-    in: Array<string>;
 }
 
   /**
@@ -619,10 +619,6 @@ export   /**
   */
     deleteTodo: boolean;
     /**
-    description: SYSTEM only (the scheduler lambda): remind people of their due todos, deliver what the outbox still holds. Safe to call more than once a day
-  */
-    runDailyJobs: IJobReport;
-    /**
     description: Mark one notification as read
   */
     markNotificationRead: INotification;
@@ -692,25 +688,6 @@ export   /**
     remind?: boolean | null;
 }
 
-  /**
-    description: What a run of the daily jobs did
-  */
-  export interface IJobReport {
-    __typename?: "JobReport";
-    /**
-    description: The day it ran for, YYYY-MM-DD
-  */
-    date: string;
-    /**
-    description: People reminded of their due todos
-  */
-    reminders: number;
-    /**
-    description: Notifications left in the outbox, delivered now
-  */
-    redelivered: number;
-}
-
   
   export interface INotificationPreferenceInput {
     category: INotificationCategoryEnum;
@@ -748,13 +725,13 @@ export   /**
   export interface ISubscription {
     __typename?: "Subscription";
     /**
-    description: A change of the signed-in person's todos, on any device
-  */
-    todoChanged: ITodoChange;
-    /**
     description: Every new notification of the signed-in user, the moment it happens
   */
     notificationReceived: INotification;
+    /**
+    description: A change of the signed-in person's todos, on any device
+  */
+    todoChanged: ITodoChange;
 }
 
   /**

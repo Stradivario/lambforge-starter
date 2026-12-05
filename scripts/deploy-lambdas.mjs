@@ -5,8 +5,9 @@
  *   node scripts/deploy-lambdas.mjs              # all, in order
  *   node scripts/deploy-lambdas.mjs gateway web  # only the named lambdas
  *
- * Lambdas: api, subscriptions (both from apps/api - API_MODE picks the
- * entry in its lambforge.yaml), gateway, scheduler, mcp, web.
+ * Lambdas, each from its own app: account, admin, todos, notifications
+ * (private subgraphs), subscriptions (the public WebSocket server), gateway,
+ * scheduler, mcp, web. apps/api is never deployed (local development).
  *
  * Needs a logged-in gcli (`gcli login`; CI: `gcli login --ci --token ...`).
  * The project comes from lambforge.project.json (or LAMBFORGE_PROJECT_ID):
@@ -16,8 +17,7 @@
  * For each lambda, from its own lambforge.yaml:
  *   1. environment - from the yaml's `environment:` block: created when
  *      missing, updated when its image/builder differ, untouched otherwise
- *   2. build       - the app's own `npm run build` (API_MODE picks the
- *      API's entry)
+ *   2. build       - the app's own `npm run build`
  *   3. deploy      - lambda:update, or lambda:create the first time
  *   4. wait        - until the build log says succeeded (fails the run on
  *      failed / timeout)
@@ -31,7 +31,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const GCLI = 'npx @gapi/gcli';
+// the repo's own gcli (devDependencies): npx takes node_modules/.bin first
+const GCLI = 'npx gcli';
 
 const project = JSON.parse(
   readFileSync(join(ROOT, 'lambforge.project.json'), 'utf8'),
@@ -41,7 +42,7 @@ const FUNCTIONS_URL = (
   process.env.LAMBFORGE_FUNCTIONS_URL || project.functionsUrl
 ).replace(/\/$/, '');
 const GATEWAY_URL = `${FUNCTIONS_URL}/${PROJECT_ID}/gateway`;
-// The route of the public WebSocket lambda (apps/api/lambforge.yaml).
+// The route of the public WebSocket lambda (apps/subscriptions/lambforge.yaml).
 const SUBSCRIPTIONS_URL = `${FUNCTIONS_URL.replace(/^http/, 'ws')}/${PROJECT_ID}/subscriptions`;
 const MCP_URL = `${FUNCTIONS_URL}/${PROJECT_ID}/mcp`;
 
@@ -51,20 +52,21 @@ const WEB = Object.fromEntries(
 );
 
 /**
- * name = the lambda's `function.name` in its lambforge.yaml. `env` reaches
- * both the build and gcli, which resolves the !switch tags of
- * apps/api/lambforge.yaml from it.
+ * name = the lambda's `function.name` in its lambforge.yaml; one app = one
+ * lambda (apps/api is local development only, never deployed). `env`
+ * reaches the build (the web app's settings).
  */
-const api = (mode) => ({ name: mode, dir: 'apps/api', env: { API_MODE: mode } });
 const TARGETS = [
-  // One source: the private federation subgraph (every domain)...
-  api('api'),
-  // ...and the public WebSocket server (route `subscriptions`). A domain
-  // split into its own lambda adds `api('<mode>')` here (skill
-  // federation-gateway).
-  api('subscriptions'),
+  // The private federation subgraphs, one app each (a new one goes here,
+  // BEFORE the gateway that composes it)...
+  { name: 'account', dir: 'apps/account' },
+  { name: 'admin', dir: 'apps/admin' },
+  { name: 'todos', dir: 'apps/todos' },
+  { name: 'notifications', dir: 'apps/notifications' },
+  // ...and the one public WebSocket server (route `subscriptions`).
+  { name: 'subscriptions', dir: 'apps/subscriptions' },
   { name: 'gateway', dir: 'apps/gateway' },
-  // The daily cron: calls the gateway with the service key.
+  // The daily cron: asks the jobs over NATS (request / reply).
   { name: 'scheduler', dir: 'apps/scheduler' },
   // No code: lambforge.yaml is the whole lambda. It reads the gateway's
   // schema when its pod starts - redeploy it after a schema change.
@@ -95,14 +97,14 @@ if (only.length && targets.length !== only.length) {
 }
 if (!PROJECT_ID) {
   console.error(
-    'No project id: put it in lambforge.project.json ("projectId") or set LAMBFORGE_PROJECT_ID. `npx @gapi/gcli project:list` shows yours.',
+    'No project id: put it in lambforge.project.json ("projectId") or set LAMBFORGE_PROJECT_ID. `npx gcli project:list` shows yours.',
   );
   process.exit(1);
 }
 
 function run(cmd, { cwd = ROOT, env = {}, capture = false } = {}) {
   console.log(
-    `$ ${cmd}${env.API_MODE ? `   (API_MODE=${env.API_MODE})` : ''}`,
+    `$ ${cmd}`,
   );
   return execSync(cmd, {
     cwd,

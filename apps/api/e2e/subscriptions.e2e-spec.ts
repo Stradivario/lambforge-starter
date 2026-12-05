@@ -141,11 +141,14 @@ describe('subscriptions', () => {
       const query = await socket
         .subscribe('{ notifications { unread } }')
         .next();
-      expect(query.errors?.[0].message).toBe('Subscriptions only');
+      // its schema has no queries (apps/subscriptions): refused by validation
+      expect(query.errors?.[0].message).toMatch(/Cannot query field/);
       const mutation = await socket
         .subscribe('mutation { markAllNotificationsRead }')
         .next();
-      expect(mutation.errors?.[0].message).toBe('Subscriptions only');
+      expect(mutation.errors?.[0].message).toBe(
+        'Schema is not configured to execute mutation operation.',
+      );
       socket.close();
     });
   });
