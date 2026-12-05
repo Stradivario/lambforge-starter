@@ -9,10 +9,11 @@
  * We verify the caller's Firebase ID token against Google's public
  * securetoken keys - no service account, no database - and forward:
  *   user          JSON identity { user_id, email, email_verified, name, picture }
- *                 (only for a valid token; apps/api maps it to USER / ADMIN -
- *                 src/app/auth/auth-context.ts, keep the two in sync), or
- *                 { system: true } for the scheduler lambda, which proves
- *                 itself with the `x-service-key` header (secret SERVICE_KEY)
+ *                 (only for a valid token; the subgraphs map it to USER /
+ *                 ADMIN - packages/server/src/auth/auth-context.ts, keep the
+ *                 two in sync), or { system: true } for a lambda of ours
+ *                 that proves itself with the `x-service-key` header
+ *                 (secret SERVICE_KEY; none in the starter yet)
  *   authorization the original header
  *   x-lang        the language the caller reads (the API answers in it).
  * No / invalid token -> no `user` header -> the API treats the caller as GUEST.
@@ -41,7 +42,7 @@ export type ForwardedHeaders = {
   'x-lambforge-via'?: string;
 };
 
-/** Default: the Lambforge platform's accounts project (see apps/api auth.config.ts). */
+/** Default: the Lambforge platform's accounts project (see packages/server/src/auth/auth.config.ts). */
 const DEFAULT_PROJECT_ID =
   process.env.FIREBASE_PROJECT_ID ?? 'graphql-server-2ea53';
 
@@ -55,14 +56,14 @@ const JWKS = createRemoteJWKSet(
 interface Settings {
   /** The Firebase project whose tokens we accept. */
   projectId: string;
-  /** What the scheduler sends as `x-service-key`; empty = nobody is SYSTEM. */
+  /** What a lambda of ours sends as `x-service-key`; empty = nobody is SYSTEM. */
   serviceKey: string;
 }
 
 /**
  * The federation runtime does not copy secrets into process.env, so the
  * `environment` secret is read ONCE per pod (a missing secret or key falls
- * back to the defaults: the platform's accounts project, no scheduler).
+ * back to the defaults: the platform's accounts project, no service key).
  */
 let settings$: Observable<Settings> | null = null;
 function settings(context: FederationContext): Observable<Settings> {
@@ -161,7 +162,7 @@ export function forwardedHeaders(
   }
   return settings(context).pipe(
     switchMap(({ projectId, serviceKey: expected }) =>
-      // the scheduler: no person, one permission (apps/api permissions/system)
+      // a lambda of ours: no person (packages/server auth/permissions/system.ts)
       sameKey(serviceKey, expected)
         ? of({ system: true } as Record<string, unknown>)
         : hasToken

@@ -4,9 +4,10 @@
 `gateway` (`apps/gateway`) · skill `federation-gateway`.
 
 The one public GraphQL endpoint of the app. The gateway composes the schema
-of the private subgraphs (today one: `api`, every domain), verifies the
-caller on every request and forwards the identity as headers. A domain that
-grows into its own lambda is one more name in a list.
+of the private subgraphs - `account`, `admin`, `todos`, `notifications`,
+one app per lambda - verifies the caller on every request and forwards the
+identity as headers. A new domain is a new app and one more name in the
+list.
 
 ## How it works
 
@@ -18,7 +19,7 @@ grows into its own lambda is one more name in a list.
 
   | Header | When |
   |---|---|
-  | `user` | a valid Firebase ID token -> `{ user_id, email, email_verified, name, picture }`; the scheduler's `x-service-key` = `SERVICE_KEY` -> `{ system: true }` |
+  | `user` | a valid Firebase ID token -> `{ user_id, email, email_verified, name, picture }`; a lambda of ours sending `x-service-key` = `SERVICE_KEY` -> `{ system: true }` (no caller today: the SYSTEM map is GUEST-only, the door for a future webhook lambda; the scheduler asks over NATS) |
   | `authorization` | the original, if sent |
   | `x-lang` | the app's `x-lang`, else the first `accept-language` (letters and dashes only) |
   | `x-lambforge-via` | `mcp` when the MCP runtime sent it (`assistant.md`) |
@@ -30,30 +31,39 @@ grows into its own lambda is one more name in a list.
   federation runtime has no `envSecrets`); a missing secret falls back to the
   default project and no SYSTEM. The service key is compared in constant time.
 - The API's half of the contract: `userFromGatewayHeader` in
-  `apps/api/src/app/auth/auth-context.ts` - keep the two in sync.
+  `packages/server/src/auth/auth-context.ts` - keep the two in sync.
 
-## Split a domain into its own lambda
+## A new subgraph (a new app)
 
-1. A mode file `apps/api/src/modes/<domain>.ts` (`API_DOMAINS=<domain>`,
-   `TRUST_GATEWAY_USER_HEADER=true`) + `src/main.<domain>.ts`; remove the
-   domain from `modes/api.ts`.
-2. A case for it in every `!switch` of `apps/api/lambforge.yaml`.
-3. `api('<domain>')` in `TARGETS` of `scripts/deploy-lambdas.mjs`.
-4. Its route in `subgraphs` of `apps/gateway/lambforge.yaml`; deploy the
+1. The app `apps/<name>` in the shape of `apps/todos`: `src/mode.ts`
+   (`TRUST_GATEWAY_USER_HEADER=true`), `config.ts`, `app.module.ts`,
+   `main.ts`, `index.ts`, its `lambforge.yaml` (private, its route),
+   `package.json` `@starter/<name>` (skill `new-app`, "Another API app").
+2. Its target in `TARGETS` of `scripts/deploy-lambdas.mjs`, BEFORE the
+   gateway; its pick line (+ the `mcp` line) in
+   `.github/workflows/lambforge-deploy.yml`.
+3. Its route in `subgraphs` of `apps/gateway/lambforge.yaml`; deploy the
    subgraph first, then the gateway.
-5. Types two subgraphs both define must be identical (federation-safe
-   schema, skill `graphql-conventions`). Details: skill `federation-gateway`.
+4. A type two subgraphs both serve must be identical: define it once in
+   `@starter/server`; a `Query` / `Mutation` field belongs to one subgraph.
+   `apps/api/e2e/composition.e2e-spec.ts` checks both on each app's own SDL
+   (add the app to `SUBGRAPHS`). Details: skill `federation-gateway`.
 
 ## Files
 
 - `apps/gateway/src/index.ts` (+ `index.spec.ts`), `lambforge.yaml`
-  (`federation: true`, `subgraphs: ['api']`), `build.sh`.
-- `apps/api/src/app/auth/auth-context.ts` - `userFromGatewayHeader`.
+  (`federation: true`, `subgraphs: ['account', 'admin', 'todos',
+  'notifications']`), `build.sh`.
+- `apps/api/e2e/composition.e2e-spec.ts` - will the subgraphs compose (an
+  approximation of `@apollo/gateway` 0.14 / graphql 14, run on each app's
+  own bundle).
+- `packages/server/src/auth/auth-context.ts` - `userFromGatewayHeader`.
 
 ## How to test
 
 ```bash
 npx nx run-many -t lint typecheck test build -p gateway
+npm run e2e:api          # composition.e2e-spec: the subgraphs compose
 G=https://functions.lambforge.com/<projectId>/gateway
 curl -s -X POST $G -H 'content-type: application/json' -d '{"query":"{ viewer { id role } }"}'
 ```
@@ -64,10 +74,9 @@ Expected without a token: `{"data":{"viewer":{"id":"guest","role":"GUEST"}}}`.
 
 | Symptom | Cause |
 |---|---|
-| `This data graph is missing a valid configuration` | a subgraph schema that does not compose, or no subgraph running |
+| `This data graph is missing a valid configuration` | a subgraph schema that does not compose (a type served by two subgraphs differs, a root field in two), or no subgraph running |
 | `Cannot query field ... DOWNSTREAM_SERVICE_ERROR` | the subgraph's pod is not specialised: redeploy / restart it |
 | Valid sign-in, role GUEST | `[gateway] rejected token` in the gateway log: wrong `FIREBASE_PROJECT_ID` |
-| The scheduler is refused | `SERVICE_KEY` differs between the scheduler's secret and the gateway's (the same `environment` secret) |
 | A new field is missing through the gateway | wait ~30 s; then check the subgraph's own `_service { sdl }` |
 
 ## Known limits

@@ -1,11 +1,15 @@
 ---
 name: graphql-conventions
-description: "@gapi/core GraphQL authoring conventions of this repo - hand-built graphql-js types, NonNull rules, controller/resolver signatures, input types, errors in the caller's language, the generated introspection as the only contract, federation-safe schema rules. USE BEFORE writing or changing a type, query, mutation or argument in apps/api."
+description: "@gapi/core GraphQL authoring conventions of this repo - hand-built graphql-js types, NonNull rules, controller/resolver signatures, input types, errors in the caller's language, the generated introspection as the only contract, federation-safe schema rules. USE BEFORE writing or changing a type, query, mutation or argument in an API app (apps/account, admin, todos, notifications, subscriptions) or a type in packages/server."
 ---
 
-# GraphQL conventions (`apps/api`)
+# GraphQL conventions (the API apps)
 
-Reference: `src/app/todos/` (`todos.types.ts`, `todos.controller.ts`).
+Reference: `apps/todos/src/todos/` (`todos.types.ts`, `todos.controller.ts`).
+An app's own types live in `apps/<app>/src/**/*.types.ts`; a type two apps
+serve (a subgraph + `apps/subscriptions`, or two subgraphs) is defined once
+in `packages/server/src/**` (`notifier/notification.types.ts`,
+`live/todos.ts`).
 Framework surface: skill `gapi`.
 
 ## Types
@@ -70,7 +74,8 @@ export class TodosController {
 
 ## Errors
 
-From `@app/app.errors`, always in the caller's language (`user.lang`):
+From `@starter/server` (`packages/server/src/base/errors.ts`), always in
+the caller's language (`user.lang`):
 
 ```ts
 throw notFound(user.lang, 'thing.todo');                        // 404-kind
@@ -85,16 +90,18 @@ The keys live in `packages/shared/src/i18n/messages.ts`, both languages
 
 ## After every schema change
 
-`npm run introspect` (API on :9000) -> `npm run build:shared` -> restart
-the API and Parcel. The generated types go stale silently otherwise.
+`npm run introspect` (`apps/api` on :9000, every app's module) ->
+`npm run build:shared` -> restart the API and Parcel. The generated types go stale silently otherwise.
 
 ## Federation-safe schema (the gateway composes it)
 
 - The gateway runs graphql 14: `@deprecated` only on fields and enum values
   - never a `deprecationReason` on an argument or input field.
 - `@include` / `@skip` are not registered: no conditional selections.
-- No type name defined by two lambdas (matters once a domain is split off -
-  skill `federation-gateway`).
+- A type served by two subgraphs must be IDENTICAL in both: define it once
+  in `@starter/server`. A field of `Query` / `Mutation` belongs to ONE
+  subgraph (skill `federation-gateway`).
 - A schema the gateway cannot compose takes the WHOLE API down ("This data
-  graph is missing a valid configuration"). Check locally
-  (`{ _service { sdl } }`, `apps/api/e2e/auth.e2e-spec.ts`) before deploying.
+  graph is missing a valid configuration"). Checked locally on each app's
+  own SDL by `apps/api/e2e/composition.e2e-spec.ts` (`npm run e2e:api`)
+  before deploying.

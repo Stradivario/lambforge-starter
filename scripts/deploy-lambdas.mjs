@@ -22,7 +22,7 @@
  *   4. wait        - until the build log says succeeded (fails the run on
  *      failed / timeout)
  * Order matters: the subgraphs first (the gateway composes them), the
- * WebSocket twin, the gateway, then what calls it - the scheduler, the MCP
+ * WebSocket server, the gateway, then what calls it - the scheduler, the MCP
  * server (it introspects the gateway at start) and the web app.
  */
 import { execSync } from 'node:child_process';

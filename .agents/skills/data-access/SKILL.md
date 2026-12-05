@@ -6,7 +6,7 @@ description: How the API reaches MongoDB (and any other external service) - conn
 # Data access
 
 Doc: `docs/features/connection-modules.md`. Code:
-`apps/api/src/app/database/` (`database.module.ts`, `database.tokens.ts`,
+`packages/server/src/database/` (`database.module.ts`, `database.tokens.ts`,
 `mongo-stores.ts`, `memory-stores.ts`). Users: `todos/todos.service.ts`,
 `notifier/notifier.service.ts`.
 
@@ -35,9 +35,12 @@ DatabaseModule.forRoot({ uri: ENVIRONMENT.MONGO_URI, persistence: ENVIRONMENT.PE
   and says why.
 
 NATS is such a module too (`NatsModule.forRoot({ startupTimeout })` in
-`app.module.ts`, `PUBSUB=nats`). A new connection (Redis, S3...) copies
-`database/`: module + tokens + `index.ts`, the alias in `aliases.cjs` and
-`tsconfig.json`, a layer in `apps/api/eslint.config.mjs` (below `auth`).
+each app's `app.module.ts`, `PUBSUB=nats`). A new connection (Redis,
+S3...) used by more than one app copies `packages/server/src/database/`:
+module + tokens + `index.ts`, its export in `packages/server/src/index.ts`,
+a row in `layers` of `packages/server/eslint.config.mjs` (below `auth`);
+then `forRoot` in the `AppModule` of each app that needs it (and of
+`apps/api`). Used by one app only: it stays in that app.
 
 ## The document store
 
@@ -77,12 +80,14 @@ this.todos.remove({ id, userId: user.id })     // the number removed
 ## Configuration and secrets
 
 - Everything from the environment is read once: `ENVIRONMENT` in
-  `app.constants.ts`, `AUTH_CONFIG` in `auth/auth.config.ts`.
+  `packages/server/src/base/constants.ts`, `AUTH_CONFIG` in
+  `auth/auth.config.ts`. An app's own flags are set in its `src/mode.ts`,
+  never in the secret.
 - Deployed: the `environment` secret is in BOTH `secrets` and
-  `envSecrets` of `apps/api/lambforge.yaml`; its keys are in `process.env`
+  `envSecrets` of every app's `lambforge.yaml`; its keys are in `process.env`
   before the bundle loads. Values on the Lambforge dashboard, never in git.
   Changing a value restarts the lambdas that mount it - no redeploy.
-- Local: `apps/api/.env` (from `.env.example`).
+- Local: `apps/api/.env` (from `.env.example`) - the one local process.
 - Deployed MongoDB and NATS: the project's marketplace plugins
   (`npx gcli plugin:install --name mongodb-plugin` / `nats-plugin`):
   `MONGO_URI=mongodb://mongodb.<projectId>.svc.cluster.local:27017/<db>`,

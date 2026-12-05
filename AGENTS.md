@@ -13,7 +13,7 @@ enough to read in one sitting and replace with your own.
 Node from `.nvmrc`, install, `.env`, build, verify, run.
 
 Lambforge project: `lambforge.project.json` (`projectId` is empty until you
-set yours). Every deploy starts with `gcli project:use <your project id>` -
+set yours). Every deploy starts with `npx gcli project:use <your project id>` -
 the deploy script does it itself; do it by hand before any other `gcli`
 command.
 
@@ -29,35 +29,43 @@ an agent tool ships with. Commit and push only when asked.
 
 | Part | Tech | Port / lambda |
 |---|---|---|
-| `apps/api` | `@gapi/core` GraphQL (decorators + hand-built graphql-js types), `@rxdi/core` DI, RxJS, MongoDB driver, `@gapi/ac` permissions, NATS pub/sub (`@rxdi/nats`). Not NestJS, not Apollo Server, no ORM. **ONE source, several lambdas** (`lambforge.yaml` `!switch` on `API_MODE`) | :9000 (everything in one process) · private subgraph `api` (every domain) · public WebSocket lambda `subscriptions` |
-| `apps/gateway` | Lambforge federation gateway: one auth function (Firebase ID token -> `user` header, the scheduler's key -> SYSTEM, the caller's language) | lambda `gateway` (public: the API's URL) |
-| `apps/scheduler` | plain lambda with a time trigger: once a day it asks the API to run the daily jobs | lambda `scheduler` (private, scale to zero) |
+| `apps/account`, `apps/admin`, `apps/todos`, `apps/notifications` | **One app per lambda** (each its own `src/mode.ts`, `config.ts`, `app.module.ts`, `main.ts` -> `Bootstrap(AppModule)`, `lambforge.yaml`, bundle): `@gapi/core` GraphQL (decorators + hand-built graphql-js types), `@rxdi/core` DI, RxJS, MongoDB driver, `@gapi/ac` permissions, NATS (`@rxdi/nats`). Not NestJS, not Apollo Server, no ORM | private federation subgraphs of the same names (`account` also serves the forms; `todos` is the example domain and answers the daily job) |
+| `apps/subscriptions` | the ONE WebSocket server: the only `@Subscription` resolvers (notifications, todos); no database - every other app only PUBLISHES to NATS | lambda `subscriptions` (public, not a subgraph) |
+| `apps/api` | **local development only, never deployed**: one process that imports every app's module - the whole API on :9000, HTTP + WebSocket, no gateway; the API e2e suite lives here | :9000 |
+| `packages/server` | `@starter/server`: what more than one app stands on, a folder per layer - `base`, `database`, `auth`, `audit`, `notifier`, `live`. TypeScript, bundled by each app; building blocks (modules with `forRoot`, providers), never an app | - |
+| `apps/gateway` | Lambforge federation gateway: one auth function (Firebase ID token -> `user` header, our lambdas' service key -> SYSTEM, the caller's language) | lambda `gateway` (public: the API's URL) |
+| `apps/scheduler` | plain lambda with a time trigger: once a day it asks the apps over NATS (request / reply: `starter.jobs.daily`) | lambda `scheduler` (private, scale to zero) |
 | `apps/mcp` | no code: `lambforge.yaml` turns curated GraphQL operations into MCP tools for an AI assistant | lambda `mcp` (public) |
 | `apps/frontend` | Lit web components (`@rxdi/lit-html`, `@rhtml/component`), `@rxdi/router`, `@rxdi/redux-store` 7 (typed effects), Apollo via `@rxdi/graphql-client`, Parcel, a PWA. Not React, no Tailwind | :1234 · lambda `web` (static site) |
 | `packages/shared` | `@starter/shared`: the GENERATED GraphQL types + the pure rules both sides run (forms, notification texts, BG/EN messages, dates, the todo rules) | - |
 | Tooling | Nx 22 (npm workspaces), TypeScript, ESLint 9 + Prettier, Jest, Playwright, `gcli` | - |
 
-Browser -> gateway (verifies the token) -> the `api` subgraph
+Browser -> gateway (verifies the token) -> the app's subgraph
 (`context.user`, permission maps, then the owner check in the service) ->
-MongoDB. Live: whoever publishes goes through NATS; the public
+MongoDB. Live: whoever notifies publishes to NATS, the public
 `subscriptions` lambda delivers to the browser's socket. Locally there is no
-gateway and ONE API process serves every domain over HTTP and WebSocket.
+gateway: `apps/api` serves every app's module in ONE process over HTTP and
+WebSocket.
 
 ## What is in the box
 
-| Layer / domain | What it is | Doc |
+| Layer (`packages/server`) / app | What it is | Doc |
 |---|---|---|
+| `base` | `ENVIRONMENT` (`constants.ts`), the context types, the errors | `docs/handbook/02-api.md` |
 | `database` | connection module + `Stores` (one contract over MongoDB and memory), replica-set reconnect | `docs/features/connection-modules.md` |
-| `auth` | Firebase tokens, roles GUEST/USER/ADMIN/SYSTEM, default-deny permission maps, the audit map | `docs/features/platform-auth.md` |
+| `auth` | Firebase tokens, roles GUEST/USER/ADMIN/SYSTEM, default-deny permission maps, the audit map, the socket's auth | `docs/features/platform-auth.md` |
 | `audit` | who changed what (`AuditLog`) | `docs/features/account.md` |
-| `notifier` | the notification pipeline: outbox, NATS, dispatcher, bell / e-mail / push, preferences | `docs/features/notifications.md` |
-| `account` | `me` (records the account), own activity, forms, the admin panel | `docs/features/account.md`, `admin.md` |
-| `todos` | **the example domain**: CRUD with a backend-defined form, live on every device, the daily reminder | `docs/features/todos.md` |
-| `notifications` | the inbox, the settings, push devices, the live stream | `docs/features/notifications.md` |
+| `notifier` | the notification pipeline: outbox, NATS, dispatcher, bell / e-mail / push, preferences, the `Notification` type | `docs/features/notifications.md` |
+| `live` | the live events two apps need (`Todo` / `TodoChange`, `todosChannel`) | `docs/features/subscriptions.md` |
+| `apps/account` | `me` (records the account), own activity, forms | `docs/features/account.md` |
+| `apps/admin` | the platform admin panel | `docs/features/admin.md` |
+| `apps/todos` | **the example domain**: CRUD with a backend-defined form, live on every device, the daily reminder | `docs/features/todos.md` |
+| `apps/notifications` | the inbox, the settings, push devices; the outbox listener | `docs/features/notifications.md` |
+| `apps/subscriptions` | the live stream (notifications, todos) | `docs/features/subscriptions.md` |
 | frontend | shell, sign-in (+ two-step), themes, languages, PWA, profile, inbox, admin, todos | `docs/features/README.md` |
 
 Not in the box, as recipes: multi-tenancy (skill `multi-tenancy`), a new
-domain or lambda (`add-feature`, `federation-gateway`), a webhook
+domain = a new app (`add-feature`, `new-app`, `federation-gateway`), a webhook
 (`plain-lambda-function`), a scheduled job (`cron-function`).
 
 ## Principles
@@ -73,9 +81,16 @@ domain or lambda (`add-feature`, `federation-gateway`), a webhook
 - **Default deny.** A resolver missing from the permission maps is refused
   for everyone. The owner comes from `context.user`, never from an argument,
   and every query carries it (`userId: user.id`).
-- **The mode is the entry file.** `src/main.ts` (local: everything),
-  `main.api.ts`, `main.subscriptions.ts` each import their `src/modes/<mode>.ts`
-  first; the pod never has to be given a mode variable.
+- **One app = one lambda, in the framework's own shape.** `src/mode.ts`
+  (the app's flags, imported first), `src/config.ts` (`LambforgeConfig`),
+  `src/app.module.ts` (`@Module`: `CoreModule.forRoot(LambforgeConfig)`,
+  the connections, the layers' modules, its domain), `src/main.ts`
+  (`Bootstrap(AppModule)`), `src/index.ts` (its module(s) for the local
+  `apps/api`). The same lines in several apps are accepted; no helper builds
+  an app. The pod never has to be given a mode variable.
+- **Apps never import each other.** What two apps need lives in a layer of
+  `packages/server` - and only what more than one app uses goes there (a
+  type two subgraphs serve is defined ONCE there).
 - **Every change is audited.** A mutation records an `ACTIVITY_ACTIONS` code
   (`AuditLog`) or says why not (`auth/permissions/audit.ts` - a spec fails
   otherwise).
@@ -96,7 +111,7 @@ domain or lambda (`add-feature`, `federation-gateway`), a webhook
 - **External connections are modules** (`forRoot` + lazy async factory): no
   connection = the app does not start.
 - **Modules and features.** One entry point per module, relative imports
-  inside, layers point down, domains and features never import each other -
+  inside, layers point down, apps and features never import each other -
   ESLint checks it.
 - **Thin edges.** Controllers and components hold no logic: services and
   store effects do.
@@ -117,8 +132,8 @@ domain or lambda (`add-feature`, `federation-gateway`), a webhook
 | Types, queries, mutations, errors, federation-safe schema | `graphql-conventions` |
 | Who may call what: roles, permission maps, the owner check, two-step sign-in | `auth-permissions` |
 | MongoDB, the document store, a new external connection, secrets | `data-access` |
-| The gateway; split a domain into its own lambda | `federation-gateway` |
-| Subscriptions, published events, the API's modes, NATS | `subscriptions` |
+| The gateway, a new app / subgraph | `federation-gateway`, `new-app` |
+| Subscriptions, published events, an app's flags, NATS | `subscriptions` |
 | A page, component, route, document, provider | `frontend-screen` |
 | A data-entry form, a field, a validation rule (backend-defined forms) | `dynamic-forms` |
 | Actions, reducers, effects (thunks), selectors - typed | `frontend-store` |
@@ -139,26 +154,33 @@ npm install
 cp apps/api/.env.example apps/api/.env
 npm run infra                # NATS on :4222 (docker); or PUBSUB=memory in apps/api/.env
 npm run build:shared         # the apps import packages/shared's dist/
-npm start                    # api :9000 (+ /altair playground) and web :1234
-npx nx start api             # one app
+npm start                    # api :9000 (every app's module, + /altair) and web :1234
+npx nx start api             # the API alone
 
 npm run lint                 # ESLint + Prettier + module boundaries (lint:fix to fix)
 npm run typecheck
 npm test                     # Jest unit specs (src/**/*.spec.ts)
-npm run e2e:api              # Jest against the BUILT API bundles (E2E_NATS_URI + E2E_MONGO_URI add the two-lambda case)
+npm run e2e:api              # Jest against the BUILT bundles: apps/api + each app's own (E2E_NATS_URI + E2E_MONGO_URI add the cross-lambda and daily-job cases)
 npm run e2e:frontend         # Playwright, GraphQL mocked (starts Parcel itself; E2E_PORT=<port> if :1234 is taken)
 npm run verify               # lint + typecheck + test + e2e:api + changelog check
 
-npm run introspect           # API on :9000 -> generated types + documents
+npm run introspect           # apps/api on :9000 -> generated types + documents
 npx gcli validate            # every lambforge.yaml
-npm run deploy               # every lambda -> Lambforge, after `gcli project:use` (skill deploy)
+npm run deploy               # every lambda -> Lambforge, after `npx gcli project:use` (skill deploy)
 node tools/setup/rename.mjs <name> "<Display name>"   # make it your app
 node scripts/changelog.mjs new <feature> "<summary>"
 ```
 
+gcli is the repo's own devDependency (`@gapi/gcli`). Call it `npx gcli`
+everywhere - scripts, Nx commands, CI, docs: npx takes `node_modules/.bin`
+first. Not `npx @gapi/gcli` (a registry lookup on every call), not a bare
+`gcli` (that may be a different global version).
+
 Always run tasks through `nx` / the root scripts (`npx nx <target> <project>`,
-projects: `api`, `gateway`, `scheduler`, `mcp`, `frontend`, `shared`), never the underlying tool
-directly from the root.
+projects: `api`, `account`, `admin`, `todos`, `notifications`,
+`subscriptions`, `gateway`, `scheduler`, `mcp`, `frontend`, `shared`,
+`@starter/server`), never
+the underlying tool directly from the root.
 
 ## Every change
 
@@ -168,8 +190,9 @@ directly from the root.
    running), `npm run build:shared`, restart Parcel.
 3. A new resolver: its permission entry, its owner check in the service, and
    (a mutation) its line in `auth/permissions/audit.ts`; a tool an assistant
-   should have: `apps/mcp/lambforge.yaml`. A new module / alias: the three
-   alias lists (skill `code-structure`).
+   should have: `apps/mcp/lambforge.yaml`. A type served by two subgraphs
+   must be identical in both - define it once in `@starter/server`
+   (`composition.e2e-spec`). A new app: the checklist in skill `new-app`.
 4. A new user-facing sentence: both languages (skill `i18n`).
 5. Specs in the same change; `npm run verify`, and `npm run e2e:frontend`
    after UI changes.
@@ -178,7 +201,7 @@ directly from the root.
 
 ## Pitfalls (symptom first)
 
-- The API exits at start with a NATS timeout -> NATS is not running:
+- An app exits at start with a NATS timeout -> NATS is not running:
   `npm run infra`, or `PUBSUB=memory` in `apps/api/.env`.
 - Live updates stop until a refresh / `[auth] rejected token: "exp"` in the
   `subscriptions` log -> a socket that re-sent an expired token: every
@@ -188,21 +211,30 @@ directly from the root.
   `this.app.user$`); load with `this.app.live('<CATEGORY>')` and it reloads
   on a related live notification (skill `frontend-store`).
 - Notifications wait until the daily job -> with NATS, a notice is delivered
-  by a process that serves the `notifications` domain (not the WebSocket
-  lambda); a split-off domain needs it running (skill `notifications`).
+  by the outbox listener of `apps/notifications`
+  (`NOTIFICATION_DELIVERY=listener` in its `mode.ts`); that lambda must be
+  running (skill `notifications`).
+- An app exits at start with `ServiceNotFoundError: Service 'mailer'` -> the
+  app uses the notifier but its `AppModule` lacks `NotifierModule.forRoot`.
+- A type served by two subgraphs differs -> the gateway cannot compose:
+  define it once in `@starter/server` (`apps/api/e2e/composition.e2e-spec.ts`).
+- A daily-job e2e case is skipped -> no `E2E_NATS_URI` (`npm run infra`,
+  then `E2E_NATS_URI=nats://localhost:4222 npm run e2e:api`).
+- A new app is not found by import (`@starter/<app>`) -> `npm install` links
+  the workspace.
 - Sign-in hangs / `not primary and secondaryOk=false` in a lambda log -> a
   MongoDB replica set reached through one address; the API reconnects to the
   members itself, look for `[database] replica set` in the log
   (`docs/features/connection-modules.md`).
 - `Sign in required` for a signed-in user -> the field is missing from
-  `apps/api/src/app/auth/permissions/user.ts`.
+  `packages/server/src/auth/permissions/user.ts`.
 - `audit.spec` fails -> a new mutation needs its line in
   `auth/permissions/audit.ts` (an action, or `{ none: 'why' }`).
 - Sign-in fails for an account with two-step verification -> the sign-in
   card handles it (`secondFactors` in `core/auth/platform-auth.ts`); a host
   missing from the accounts project's authorized domains answers
   `auth/unauthorized-domain`.
-- A deploy went to the wrong project -> `gcli project:use <your project id>`
+- A deploy went to the wrong project -> `npx gcli project:use <your project id>`
   first; `npm run deploy` does it itself.
 - Changed a value of the `environment` secret -> no redeploy: Lambforge
   restarts every lambda that mounts it. Check the log (`Preloaded N env vars`).
@@ -236,6 +268,12 @@ directly from the root.
   eslint.config`) while `npm run lint` is clean -> ESLint ran from the
   workspace root; `.vscode/settings.json` sets `eslint.workingDirectories`.
 - `NX The workspace is out of sync` -> `npx nx sync` (tsconfig references).
+- CI `npm ci` fails "Missing: @scope/pkg-<os>-<cpu> ... from lock file"
+  while it works locally -> the lockfile lost the other platforms' optional
+  packages, and your `~/.npmrc` (`legacy-peer-deps=true`) hides it. Check
+  like CI: copy every `package.json` + the lockfile to an empty folder and
+  run `npm_config_userconfig=/dev/null npm ci --ignore-scripts` there; add
+  the missing entries, never regenerate the whole lockfile for it.
 - Playwright `Executable doesn't exist` -> `npx playwright install chromium`.
 - Everyone is a GUEST after a deploy -> skill `auth-permissions`, Debug.
 - "This data graph is missing a valid configuration" -> a subgraph schema the

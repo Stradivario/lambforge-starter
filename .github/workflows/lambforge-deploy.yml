@@ -19,6 +19,7 @@ on:
     paths:
       - 'apps/**'
       - 'packages/shared/**'
+      - 'packages/server/**'
       - 'scripts/deploy-lambdas.mjs'
       - 'lambforge.project.json'
       - 'package-lock.json'

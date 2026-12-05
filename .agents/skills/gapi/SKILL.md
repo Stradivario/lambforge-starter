@@ -8,7 +8,7 @@ compatibility: opencode
 # @gapi Skill
 
 Framework reference for `@gapi/core`, which powers the GraphQL API here
-(`apps/api`). For **this repo's** authoring conventions (hand-built types,
+(the API apps: `apps/account`, `admin`, `todos`, `notifications`, `subscriptions`; locally `apps/api`). For **this repo's** authoring conventions (hand-built types,
 controller shape, errors, permissions) use the `add-feature` and
 `graphql-conventions` skills; this one is the framework's API surface.
 

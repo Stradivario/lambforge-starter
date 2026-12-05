@@ -8,11 +8,12 @@ are generated from the running API, never written by hand.
 
 ## How it works
 
-`npm run introspect` (the API running on :9000) runs two generators:
+`npm run introspect` (`apps/api` running on :9000 - every app's module in
+one process, so the whole schema) runs two generators:
 
 | Project | Output | Holds |
 |---|---|---|
-| `api` | `packages/shared/src/introspection/` | `IQuery`, `IMutation`, `ISubscription`, `ITodo`, `ITodoInput`, `INotification`, `IMe`... - used by the API itself (records, permission maps) and by `packages/shared` |
+| `api` | `packages/shared/src/introspection/` | `IQuery`, `IMutation`, `ISubscription`, `ITodo`, `ITodoInput`, `INotification`, `IMe`... - used by the API apps and `packages/server` (records, permission maps) and by `packages/shared` |
 | `frontend` | `apps/frontend/src/app/@introspection/` | the same types + `DOCUMENTS` (every `.graphql` file, fragments attached) + `documentTypes.ts` (the file names) |
 
 - `schema.strictNullability: true` (`gapi-cli.conf.yml`): a `GraphQLNonNull`
@@ -39,7 +40,10 @@ are generated from the running API, never written by hand.
 
 ## Files
 
-- `apps/api/src/app/**/*.types.ts` - the hand-built graphql-js types.
+- `apps/*/src/**/*.types.ts` - each app's hand-built graphql-js types;
+  `packages/server/src/**/*.types.ts` and `packages/server/src/live/` - the
+  types two apps serve, defined once (`Notification`, `Todo`,
+  `TodoChange`).
 - `apps/api/gapi-cli.conf.yml`, `apps/frontend/gapi-cli.conf.yml`,
   `gapi-cli.conf.yml` (root) - the generators.
 - `apps/frontend/src/app/core/providers/<domain>/{queries,mutations,subscriptions,fragments}/*.graphql`.
@@ -51,4 +55,5 @@ are generated from the running API, never written by hand.
 | A field is `undefined` at runtime though the type has it | stale generated types / documents |
 | A permission map does not compile after adding a field | stale introspection: `npm run introspect` + `npm run build:shared` |
 | `gapi: command not found` | `npm i -g @gapi/cli` (global only - never a repo dependency) |
-| `Trying to hit http://localhost:9000/graphql` hangs | the API is not running |
+| `Trying to hit http://localhost:9000/graphql` hangs | the API is not running (`npx nx start api`) |
+| "This data graph is missing a valid configuration" after adding a type | a type two subgraphs serve differs: define it once in `@starter/server` (`apps/api/e2e/composition.e2e-spec.ts`) |

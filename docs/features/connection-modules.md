@@ -67,13 +67,13 @@ from, vapid })`: `ResendMailer` with a key, `LogMailer` without;
 
 ## Files
 
-- `apps/api/src/app/database/database.module.ts` - the factories.
-- `apps/api/src/app/database/database.tokens.ts` - `Database`, `Stores`,
+- `packages/server/src/database/database.module.ts` - the factories.
+- `packages/server/src/database/database.tokens.ts` - `Database`, `Stores`,
   `Collection`, `Where`, `COLLECTIONS`.
-- `apps/api/src/app/database/mongo-stores.ts` (+ `INDEXES`),
+- `packages/server/src/database/mongo-stores.ts` (+ `INDEXES`),
   `memory-stores.ts` (+ `memory-stores.spec.ts`).
-- `apps/api/src/app/notifier/notifier.module.ts`, `mailers.ts`, `pushers.ts`.
-- `apps/api/src/app/app.constants.ts` - `PERSISTENCE`, `MONGO_URI`, `PUBSUB`, `NATS_*`.
+- `packages/server/src/notifier/notifier.module.ts`, `mailers.ts`, `pushers.ts`.
+- `packages/server/src/base/constants.ts` - `PERSISTENCE`, `MONGO_URI`, `PUBSUB`, `NATS_*`.
 - `docker-compose.yml` - local NATS (and MongoDB with `--profile mongo`).
 
 ## Config
@@ -92,15 +92,17 @@ from the `environment` secret.
 3. `this.stores.collection<MyRecord>('my_things')` in the service; every
    `where` with `userId: user.id`.
 
-A new connection (Redis, S3, an HTTP API): its own module + `<name>.tokens.ts`,
+A new connection (Redis, S3, an HTTP API): its own module + `<name>.tokens.ts`
+(in `packages/server` when more than one app uses it, `forRoot` in each
+app's `AppModule`),
 the provider built inside `forRoot`, the connect inline in the lazy factory
 (never in `OnInit`), a health check. Skill `data-access`.
 
 ## How to test
 
 ```bash
-npx nx test api -- memory-stores
-cd apps/api && npm run build:e2e
+npx nx test @starter/server -- memory-stores
+cd apps/api && npm run build:e2e   # dist/local.js; each app's own bundle starts the same way
 # must exit with an error within ~10 s (dead port):
 PUBSUB=memory PERSISTENCE=mongo MONGO_URI=mongodb://127.0.0.1:1/x GRAPHQL_API_PORT=9391 node dist/local.js; echo "exit $?"
 # must exit with an error after 3 s (dead NATS):

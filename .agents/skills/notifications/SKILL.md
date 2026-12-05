@@ -6,12 +6,17 @@ description: Telling people what happened - a new notification type (NOTIFICATIO
 # Notifications
 
 Doc: `docs/features/notifications.md` (+ `pwa.md` for push on the device).
-Code: `apps/api/src/app/notifier/` (the layer every domain sends through),
-`apps/api/src/app/notifications/` (inbox + settings domain),
+Code: `packages/server/src/notifier/` (the layer every app sends through,
+`NotifierModule.forRoot` in its `AppModule`; `notification.types.ts` = the
+`Notification` type two apps serve), `apps/notifications/src/notifications/`
+(inbox + settings: the `notifications` lambda, the outbox listener),
+`apps/subscriptions/src/subscriptions/notifications.subscription.ts` (the
+live stream),
 `packages/shared/src/notify/` + `i18n/notifications.ts`,
 `apps/frontend/src/app/core/app/` (bell, live), `core/pwa/`,
-`src/service-worker.ts`. References: `TODOS_DUE` (`todos/todos.jobs.ts`),
-`ANNOUNCEMENT` (`admin/admin.service.ts`), `TEST` (`notification-settings.service.ts`).
+`src/service-worker.ts`. References: `TODOS_DUE` (`apps/todos/src/todos/todos.jobs.ts`),
+`ANNOUNCEMENT` (`apps/admin/src/admin/admin.service.ts`), `TEST`
+(`notification-settings.service.ts`).
 
 ## Add a notification for an action
 
@@ -40,11 +45,16 @@ Code: `apps/api/src/app/notifier/` (the layer every domain sends through),
    ```
    `send` never fails the change (it logs `[notifier] event not queued`).
    Read the recipient through `Stores` (`users` has `email`, `name`,
-   `language`); domains never import each other.
+   `language`); apps never import each other. The sending app needs
+   `NotifierModule.forRoot` in its `AppModule` (else it exits at start:
+   `ServiceNotFoundError: Service 'mailer'`).
 5. `npm run build:shared`; a page that lists the thing loads with
    `this.app.live('<CAT>')`.
 6. **API e2e** on the `local` entry: the action by A puts one unread
    notification in B's `notifications` (type, subject, link) and none in A's.
+   Across lambdas (the sending app -> `notifications` -> `subscriptions`
+   over NATS + MongoDB): `notification-pipeline.e2e-spec.ts` (needs
+   `E2E_NATS_URI` + `E2E_MONGO_URI`).
 
 ## The pipeline
 
@@ -59,12 +69,16 @@ dispatcher: claim (PENDING -> SENDING, once) -> per recipient + preferences:
 -> DONE + result { inbox, email, push } | FAILED (retried up to 3 attempts)
 ```
 
-- **Who delivers**: a process that serves `notifications` and is not
-  `SUBSCRIPTIONS_ONLY` - the `api` lambda, locally the one process.
-  `dispatcher.start()` (from `NotificationsController`) listens on the
-  subject and sweeps. With NATS and no such process, events wait for the
-  sweep. `PUBSUB=memory`: the sending process delivers.
-- **Sweep**: at start and in `runDailyJobs` - PENDING older than 30 s and FAILED.
+- **Who delivers** is `NOTIFICATION_DELIVERY`, set in each app's
+  `src/mode.ts` (never in the secret): `nudge` (default: write the row +
+  nudge over NATS), `listener` (`apps/notifications`:
+  `dispatcher.start()` from `NotificationsController` listens on the
+  subject and sweeps), `here` (`apps/api`, the one local process: delivers
+  at once). Any process without NATS (`PUBSUB=memory`) delivers its own
+  sends at once. With NATS and the `notifications` lambda down, events
+  wait for the sweep.
+- **Sweep**: at the listener's start and in the daily job (`TodoJobs.runDaily`,
+  asked by the scheduler over NATS) - PENDING older than 30 s and FAILED.
 - **E-mail**: `ResendMailer` with `RESEND_API_KEY` + `MAIL_FROM` (a
   verified domain), else `LogMailer`. Footer `mail.footer` -> `APP_URL + link`.
 - **Push**: `WEB_PUSH_VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `WEB_PUSH_SUBJECT`
@@ -91,11 +105,12 @@ dispatcher: claim (PENDING -> SENDING, once) -> per recipient + preferences:
 
 | Symptom | Look at |
 |---|---|
-| Nothing in the bell | `adminNotificationEvents` (/admin, outbox): no row = `send` never ran / `[notifier] event not queued`; PENDING = nobody delivers (no process serves `notifications`, NATS split) - `adminRedeliverNotification` |
+| Nothing in the bell | `adminNotificationEvents` (/admin, outbox): no row = `send` never ran / `[notifier] event not queued`; PENDING = nobody delivers (the `notifications` lambda is down or not the listener, NATS split) - `adminRedeliverNotification` |
 | FAILED | the row's `result.error`, log `[notifier] event <id> failed` |
-| Bell fills only after a refresh | the socket: log `[auth] rejected token` in `subscriptions`, a stale token in `connectionParams`, `api` and `subscriptions` on different NATS |
+| Bell fills only after a refresh | the socket: log `[auth] rejected token` in `subscriptions`, a stale token in `connectionParams`, `notifications` and `subscriptions` on different NATS |
 | No e-mail | `[mail] (not sent, no RESEND_API_KEY)`, `email: true` missing, the person switched the category off, `[notifier] mail to ... failed` |
 | No push | `[push] (off, no VAPID keys)`, device `lastError` on /profile, the category switched off, keys changed |
 | Wrong language | `language` of the notice (e-mail / push); the bell uses the reader's |
+| An app exits at start: `ServiceNotFoundError: Service 'mailer'` | it uses the notifier but its `AppModule` lacks `NotifierModule.forRoot` |
 | Delivered twice | two dispatchers without the claim - never bypass `handle(id)` |
 | A link opens "not found" | `link` is not a route in `PATHS` |

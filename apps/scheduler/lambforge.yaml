@@ -23,8 +23,8 @@ function:
   package: package.json
   params: []
   configs: []
-  # GATEWAY_URL (https://functions.lambforge.com/<projectId>/gateway) and
-  # SERVICE_KEY. Read with context.getSecret('environment').
+  # NATS_SERVER_URI (the project's NATS). Read with
+  # context.getSecret('environment').
   secrets: ['environment']
   env: nodejs
   # Nothing calls it from outside: the trigger does.

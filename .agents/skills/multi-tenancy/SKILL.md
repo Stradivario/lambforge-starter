@@ -9,12 +9,15 @@ The starter is owner-scoped: every record has `userId`, every `where`
 carries `userId: user.id`. When people share data, add a **tenant**. Names
 below are a suggestion (`workspace`, roles `OWNER` / `ADMIN` / `MEMBER`).
 
-## 1. The layer (`apps/api/src/app/tenancy/`)
+## 1. The layer (`packages/server/src/tenancy/`)
 
-A layer, not a domain: every domain needs it. In `apps/api/eslint.config.mjs`
-add `{ dir: 'app/tenancy' }` to `modules` and the layer
-`{ name: 'tenancy', paths: ['app/tenancy'] }` between `audit` and
-`notifier`; alias `@tenancy` in `aliases.cjs` + `tsconfig.json`; collections
+A layer, not an app: every app needs it, so it lives in `@starter/server`
+(apps never import each other). A folder with an `index.ts`, its export in
+`packages/server/src/index.ts`, and the row
+`{ name: 'tenancy', paths: ['tenancy'] }` in `layers` of
+`packages/server/eslint.config.mjs`, between `audit` and `notifier`
+(no aliases: the apps import it from `@starter/server`); its module in the
+`AppModule` of every app that uses it (and of `apps/api`); collections
 `workspaces`, `members` in `COLLECTIONS` + `INDEXES`
 (`members: [{ workspaceId: 1, userId: 1 }, { email: 1 }]`).
 
@@ -91,6 +94,10 @@ update(user: IUserType, id: string, input: IProjectUpdateInput) {
   `{ workspaceId: 1, at: -1 }`; a workspace's trail is read with `access.in`.
 
 ## 3. Workspaces, members, invitations (a `workspaces` domain)
+
+Its own app (`apps/workspaces`, skill `new-app`, "Another API app") or a
+module of `apps/account`; the layer above is what the other apps share.
+
 
 - `createWorkspace(name)`: the workspace + the caller as `OWNER` / `ACTIVE`.
 - `myWorkspaces`: `members.find({ userId: user.id, status: 'ACTIVE' })` ->

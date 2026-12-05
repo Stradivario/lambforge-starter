@@ -1,7 +1,7 @@
 # Platform admin panel
 
-**Status:** built 2026-12-02 · **Feature:** `admin` · API module `admin`
-(served with `account`, lambda `api`) · frontend `/admin`.
+**Status:** built 2026-12-02 · **Feature:** `admin` · app / lambda `admin`
+(`apps/admin`, a private subgraph) · frontend `/admin`.
 
 **Who:** platform admins - the API's ADMIN role: an account whose VERIFIED
 e-mail is in `PLATFORM_ADMIN_EMAIL` (comma-separated, case-insensitive, the
@@ -27,18 +27,18 @@ e-mail when the person allows it), recorded as `ANNOUNCEMENT_SENT`. The API
 checks it with `validateForm(ANNOUNCEMENT_FORM, input, lang, { users })` - a
 `userId` that is not a recorded account is refused.
 
-The service reads other domains' collections directly (`users`, `todos`,
-`notification_events`, `push_subscriptions`, `activity`) - domains are never
-imported. A new domain that the admin should count: read its collection
+The service reads other apps' collections directly (`users`, `todos`,
+`notification_events`, `push_subscriptions`, `activity`) - apps never import
+each other. A new app that the admin should count: read its collection
 there.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `apps/api/src/app/admin/` | module, controller, service, types |
-| `apps/api/src/app/auth/permissions/admin.ts` | the ADMIN-only entries |
-| `apps/api/src/app/auth/auth.config.ts` | `PLATFORM_ADMIN_EMAIL`, `isPlatformAdmin` |
+| `apps/admin/src/admin/` | module, controller, service, types |
+| `packages/server/src/auth/permissions/admin.ts` | the ADMIN-only entries |
+| `packages/server/src/auth/auth.config.ts` | `PLATFORM_ADMIN_EMAIL`, `isPlatformAdmin` |
 | `packages/shared/src/forms/index.ts` | `ANNOUNCEMENT_FORM` (+ texts) |
 | `apps/frontend/src/app/admin/` | page + store |
 | `apps/frontend/src/app/core/providers/admin/` | the documents |
@@ -50,7 +50,7 @@ there.
 ```bash
 npm run e2e:api                            # admin.e2e-spec: sees everything, announces (form-checked),
                                            # refuses a USER; auth.e2e-spec: ADMIN only from a verified e-mail
-npx nx test api -- permissions             # admin fields are ADMIN only
+npx nx test @starter/server -- permissions # admin fields are ADMIN only
 npx nx e2e frontend -- admin.spec.ts shell.spec.ts
 npm run e2e:live                           # e2e-live/admin.spec.ts: a real admin announces; anyone else is turned away
 ```
@@ -58,7 +58,7 @@ npm run e2e:live                           # e2e-live/admin.spec.ts: a real admi
 ## How to debug
 
 - "Only a platform admin can do this." for you -> your e-mail is not in
-  `PLATFORM_ADMIN_EMAIL` of the lambda that answered (`api`), or the
+  `PLATFORM_ADMIN_EMAIL` of the lambda that answered (`admin`), or the
   account's e-mail is not verified. Changing the secret restarts the lambdas
   that mount it.
 - A person is missing from People -> they have not called `me` since the

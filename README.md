@@ -7,9 +7,12 @@ Nx monorepo - clone it, rename it, replace the example domain with yours.
 
 | | |
 |---|---|
-| `apps/api` | GraphQL API (`@gapi/core`, `@rxdi` DI, RxJS-first). One source, deployed as a private federation subgraph (`api`) and a public WebSocket lambda (`subscriptions`) |
+| `apps/account`, `admin`, `todos`, `notifications` | The GraphQL API (`@gapi/core`, `@rxdi` DI, RxJS-first): one app per lambda, each a private federation subgraph |
+| `apps/subscriptions` | The one public WebSocket lambda: live updates over NATS |
+| `apps/api` | Local development only: every app's module in one process on :9000, and the API e2e suite |
+| `packages/server` | The layers the API apps stand on: database, auth, audit, notifier... |
 | `apps/gateway` | Federation gateway: verifies the sign-in token at the edge |
-| `apps/scheduler` | A daily cron lambda: reminders and the outbox sweep |
+| `apps/scheduler` | A daily cron lambda: asks for the reminders and the outbox sweep over NATS |
 | `apps/mcp` | An MCP server: your app as tools for an AI assistant (yaml only) |
 | `apps/frontend` | Web app and installable PWA: Lit web components, a store per feature, typed GraphQL, Parcel |
 | `packages/shared` | Generated API types + the rules both sides run |
@@ -49,7 +52,7 @@ npm install
 cp apps/api/.env.example apps/api/.env
 npm run infra            # NATS on :4222 (docker) - or PUBSUB=memory in apps/api/.env
 npm run build:shared
-npm start                # api :9000 and web :1234
+npm start                # api :9000 (every app in one process) and web :1234
 ```
 
 - Web app: http://localhost:1234
@@ -86,11 +89,11 @@ replace it", and skill `add-feature`.
 2. Install NATS (marketplace plugin) and MongoDB (plugin or Atlas) in the
    project.
 3. Create the secret `environment` with at least `MONGO_URI`,
-   `NATS_SERVER_URI`, `FIREBASE_PROJECT_ID`, `SERVICE_KEY`, `GATEWAY_URL`,
-   `APP_URL` (optional: e-mail, push, admins).
-4. `npm run deploy` - six lambdas (`api`, `subscriptions`, `gateway`,
-   `scheduler`, `mcp`, `web`), in order, each build awaited; it prints the
-   addresses.
+   `NATS_SERVER_URI`, `FIREBASE_PROJECT_ID`, `APP_URL` (optional: e-mail,
+   push, admins, `SERVICE_KEY`).
+4. `npm run deploy` - nine lambdas, one app each (`account`, `admin`,
+   `todos`, `notifications`, `subscriptions`, `gateway`, `scheduler`,
+   `mcp`, `web`), in order, each build awaited; it prints the addresses.
 
 Details, CI and troubleshooting: [`docs/features/deployment.md`](docs/features/deployment.md).
 

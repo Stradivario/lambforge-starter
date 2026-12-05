@@ -31,15 +31,15 @@ Outline (drop sections that don't apply):
 | `admin` | [admin.md](admin.md) | The platform admin panel: overview, people, the outbox with redelivery, activity, announcements |
 | `assistant` | [assistant.md](assistant.md) | The MCP server: the app as tools for an AI assistant acting as the signed-in person |
 | `platform-auth` | [platform-auth.md](platform-auth.md) | Firebase sign-in (two-step verification), roles GUEST / USER / ADMIN / SYSTEM, default-deny permission maps |
-| `subscriptions` | [subscriptions.md](subscriptions.md) | The public WebSocket lambda built from the API's source, NATS between the lambdas, per-person channels |
-| `federation-gateway` | [federation-gateway.md](federation-gateway.md) | The public gateway: token check at the edge, the private subgraph, splitting a domain |
+| `subscriptions` | [subscriptions.md](subscriptions.md) | The one public WebSocket lambda (`apps/subscriptions`), NATS between the lambdas, per-person channels |
+| `federation-gateway` | [federation-gateway.md](federation-gateway.md) | The public gateway: token check at the edge, the private subgraphs (one app each), adding one, the composition check |
 | `connection-modules` | [connection-modules.md](connection-modules.md) | MongoDB, NATS, mail and push connect in modules; the document store with its in-memory twin |
 | `dynamic-forms` | [dynamic-forms.md](dynamic-forms.md) | Forms defined once in shared: served by the API, validated by both, rendered by `<dynamic-form>` |
 | `graphql-contract` | [graphql-contract.md](graphql-contract.md) | The generated introspection as the only API types; documents per domain |
 | `i18n` | [i18n.md](i18n.md) | English and Bulgarian on both sides |
 | `theming` | [theming.md](theming.md) | Themes, brand by environment variables / runtime config |
 | `pwa` | [pwa.md](pwa.md) | The installable app: manifest, icons, service worker (offline, push), install |
-| `deployment` | [deployment.md](deployment.md) | Six lambdas in YOUR project, the `environment` secret, one command, CI |
-| `e2e` | [e2e.md](e2e.md) | Jest API e2e against the built bundles; Playwright with mocked GraphQL; the live suite |
+| `deployment` | [deployment.md](deployment.md) | Nine lambdas (one app each) in YOUR project, the `environment` secret, one command, CI per changed app |
+| `e2e` | [e2e.md](e2e.md) | Jest API e2e against each app's built bundle (+ the composition check, the daily job over NATS); Playwright with mocked GraphQL; the live suite |
 
 The feature `repo` (repo setup, tooling, dependencies) needs no doc.

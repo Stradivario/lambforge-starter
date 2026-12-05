@@ -18,7 +18,7 @@ English is the default (`DEFAULT_LANG`); `Lang` / `LANGS` are in
 | The interface: labels, buttons, hints, enum labels | `apps/frontend/src/app/core/i18n/dict/<feature>.ts`, merged in `i18n.ts` | the person: the switch in the shell, `localStorage.lang`; else `APP_LANG`, else the browser's, else English |
 | Notifications in the bell / push / e-mail | `notificationText(lang, n)` from the same `MESSAGES` (`notification.<TYPE>.title|body`) | bell: the reader's page language (stored as facts); e-mail / push: `Notifier.send({ language })`, default English |
 
-## API side (`apps/api/src/app/app.errors.ts`)
+## API side (`packages/server/src/base/errors.ts`)
 
 ```ts
 throw notFound(user.lang, 'thing.todo');                          // "The todo was not found..."

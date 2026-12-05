@@ -1,7 +1,8 @@
 # Todos (the example domain)
 
-**Status:** built 2026-12-02 · **Feature:** `todos` · domain `todos` (lambda
-`api`; its subscription on lambda `subscriptions`) · frontend `/`.
+**Status:** built 2026-12-02 · **Feature:** `todos` · app / lambda `todos`
+(`apps/todos`, a private subgraph; its subscription on lambda
+`subscriptions`) · frontend `/`.
 
 A signed-in person keeps their own todos: a title, notes, a priority, a due
 date, "remind me". They see the open ones first (nearest due date, then
@@ -16,7 +17,7 @@ shape for your first real domain, then delete it ("How to replace it" below).
 
 ```
 / (todos page) -> TodosStore effects -> ApiProvider (typed .graphql documents)
-  -> gateway (verifies the token) -> api: TodosController -> TodosService
+  -> gateway (verifies the token) -> todos: TodosController -> TodosService
        1. validateForm(TODO_FORM, ...)   the same rules the page ran
        2. Stores.collection('todos')     every query carries userId: user.id
        3. AuditLog.after(...)            TODO_CREATED / UPDATED / DONE / REOPENED / DELETED
@@ -36,17 +37,22 @@ shape for your first real domain, then delete it ("How to replace it" below).
   sorts with `byUrgency` and computes `overdue` when it sends a todo
   (`sentTodo`); the page uses the same functions for its tabs and deadlines.
 - **Live.** Every change is published on `todos.<userId>` (`todosChannel`,
-  `todos.records.ts`) as `{ todo, deleted }`. `TodosPubSubController`
-  subscribes a socket only to its own VERIFIED user's channel. The page's
+  `packages/server/src/live/todos.ts`) as `{ todo, deleted }`.
+  `TodosSubscription` in `apps/subscriptions` subscribes a socket only to its
+  own VERIFIED user's channel. `Todo` / `TodoChange` are defined once in
+  `packages/server/src/live/todos.ts`: both apps serve them. The page's
   `todoChanged$` effect listens; the reducer applies a change idempotently
   (the tab's own change comes back too). The list also reloads on a TODOS
   notification or after the socket was away (`AppStore.live('TODOS')`).
-- **Daily reminder.** `runDailyJobs` (SYSTEM only - the scheduler) =
+- **Daily reminder.** The scheduler asks `starter.jobs.daily` over NATS
+  (request / reply, no gateway); `TodoJobsResponder`
+  (`todos.jobs.responder.ts`, a queue group: one pod answers) runs
   `TodoJobs.runDaily()`: open todos with `remind: true` that are due within
   `REMINDER_DAYS` (or overdue), grouped per person, ONE `TODOS_DUE`
   notification each (`email: true`), then `remindedOn = today` so a second run
   the same day does nothing; then the outbox sweep. Answers
-  `JobReport { date, reminders, redelivered }`.
+  `{ date, reminders, redelivered }` (the scheduler's `Reports.daily`).
+  Without NATS (`PUBSUB=memory`) nothing listens.
 - **Delete** is two clicks on the page (the effect sees the state BEFORE its
   action: armed for this id = the second click); an armed button disarms
   after 4 s (`ARMED_MS`).
@@ -61,8 +67,9 @@ shape for your first real domain, then delete it ("How to replace it" below).
 | `updateTodo(id: String!, input: TodoUpdateInput!)` | `Todo!` | USER (only the fields that change) |
 | `setTodoDone(id: String!, done: Boolean!)` | `Todo!` | USER |
 | `deleteTodo(id: String!)` | `Boolean!` | USER |
-| `todoChanged` (subscription) | `TodoChange! { todo, deleted }` | USER |
-| `runDailyJobs` | `JobReport!` | SYSTEM |
+| `todoChanged` (subscription, lambda `subscriptions`) | `TodoChange! { todo, deleted }` | USER |
+
+The daily job is not in the schema: NATS `starter.jobs.daily`.
 
 `Todo { id title notes priority dueDate remind done doneAt overdue createdAt
 updatedAt }`. Limits (the form): title required, up to 200 characters; notes
@@ -73,13 +80,15 @@ up to 4000; priority `LOW | NORMAL | HIGH` (default `NORMAL`); `dueDate`
 
 | Path | Responsibility |
 |---|---|
-| `apps/api/src/app/todos/todos.types.ts` | `Todo`, `TodoChange`, `TodoInput`, `TodoUpdateInput`, `JobReport` |
-| `apps/api/src/app/todos/todos.controller.ts` | the resolvers (thin) + `runDailyJobs` |
-| `apps/api/src/app/todos/todos.service.ts` | form check, owner scope, audit, publish |
-| `apps/api/src/app/todos/todos.pubsub.controller.ts` | `todoChanged`: the channel from the verified user |
-| `apps/api/src/app/todos/todos.records.ts` | `TodoRecord` (generated type + `userId`, `remindedOn`), `todosChannel` |
-| `apps/api/src/app/todos/todos.jobs.ts` | the daily reminder |
-| `apps/api/src/app/auth/permissions/{user,system}.ts`, `audit.ts` | who may call it; what each mutation records |
+| `apps/todos/src/` | the app: `mode.ts`, `config.ts`, `app.module.ts`, `main.ts`, `index.ts`; `lambforge.yaml` |
+| `apps/todos/src/todos/todos.types.ts` | `TodoInput`, `TodoUpdateInput` (re-exports `Todo`, `TodoChange`) |
+| `packages/server/src/live/todos.ts` | `Todo`, `TodoChange` (served by `todos` AND `subscriptions`), `todosChannel` |
+| `apps/todos/src/todos/todos.controller.ts` | the resolvers (thin) |
+| `apps/todos/src/todos/todos.service.ts` | form check, owner scope, audit, publish |
+| `apps/subscriptions/src/subscriptions/todos.subscription.ts` | `todoChanged`: the channel from the verified user |
+| `apps/todos/src/todos/todos.records.ts` | `TodoRecord` (generated type + `userId`, `remindedOn`) |
+| `apps/todos/src/todos/todos.jobs.ts`, `todos.jobs.responder.ts` | the daily reminder; its NATS responder |
+| `packages/server/src/auth/permissions/user.ts`, `audit.ts` | who may call it; what each mutation records |
 | `packages/shared/src/todos/` (+ `todos.spec.ts`) | the pure rules |
 | `packages/shared/src/forms/index.ts` (`TODO_FORM`), `texts.ts` | the form and its texts (en + bg) |
 | `packages/shared/src/activity/index.ts` | the `TODO_*` audit codes |
@@ -90,7 +99,7 @@ up to 4000; priority `LOW | NORMAL | HIGH` (default `NORMAL`); `dueDate`
 | `apps/frontend/src/app/core/i18n/dict/todos.ts` | the page's texts |
 | `apps/frontend/src/app/core/navigation/pages.ts` | `PATHS.todos = '/'`, the sidebar entry |
 | `apps/mcp/lambforge.yaml` | tools `ListTodos`, `CreateTodo`, `UpdateTodo`, `SetTodoDone` |
-| `apps/scheduler/` | calls `runDailyJobs` once a day |
+| `apps/scheduler/` | asks `starter.jobs.daily` once a day |
 
 ## Config
 
@@ -101,8 +110,9 @@ overdue, is reminded. `FIXED_TODAY` (`YYYY-MM-DD`, e2e only) freezes "today".
 
 ```bash
 npx nx test shared                 # todos.spec (rules), forms.spec (the todo form)
-npx nx test api                    # audit.spec, permissions.spec
-npm run e2e:api                    # todos.e2e-spec: CRUD through the form, ownership, the daily job;
+npx nx test @starter/server        # audit.spec, permissions.spec
+npm run e2e:api                    # todos.e2e-spec: CRUD through the form, ownership, the daily job
+                                   #   (needs E2E_NATS_URI - skipped otherwise);
                                    # subscriptions.e2e-spec: a change reaches the other devices only
 npx nx e2e frontend -- todos.spec.ts
 ```
@@ -117,30 +127,34 @@ the same page in a second window and tick it off in the first.
 | `Sign in required` | the caller is a GUEST: token / gateway (`platform-auth.md`) |
 | `The todo was not found` | the todo belongs to another account, or is already deleted |
 | A change does not reach the other window | `[todos] change not published` in the API log; the socket (`subscriptions.md`) |
-| No reminder | `remind` off, no `dueDate`, not due within `REMINDER_DAYS`, already reminded today (`remindedOn`), or the scheduler did not run (`[scheduler]` log) |
+| No reminder | `remind` off, no `dueDate`, not due within `REMINDER_DAYS`, already reminded today (`remindedOn`), or the scheduler did not run / got no answer (`[scheduler]` log: `no responders` = the `todos` pod is down or on another NATS) |
 | The page accepts what the API refuses | the page did not validate with the SERVED form (`dynamic-forms.md`) |
 
 ## How to replace it
 
 The domain touches these places; keep the shape, change the names:
 
-1. **API**: `apps/api/src/app/todos/` -> `app/<domain>/`; `DOMAINS` in
-   `app.constants.ts`; `API_DOMAINS` in `src/modes/api.ts` (and
-   `modes/subscriptions.ts` if it has a subscription); the import in
-   `app.module.ts`; the alias in `aliases.cjs` + `tsconfig.json` `paths`;
-   the folder in `domains` of `apps/api/eslint.config.mjs`; its collection in
-   `COLLECTIONS` (`database.tokens.ts`).
-2. **Access**: the fields in `auth/permissions/user.ts`, every mutation in
-   `auth/permissions/audit.ts` (`audit.spec.ts` fails otherwise), the codes in
-   `packages/shared/src/activity`.
-3. **Daily job**: `runDailyJobs` lives in `todos.controller.ts` /
-   `todos.jobs.ts` - move it to your domain (or keep a slim `jobs` there);
-   the scheduler asks for `{ date reminders redelivered }`
+1. **The app**: `apps/todos` -> `apps/<app>` (or a new app beside it, skill
+   `new-app`, "Another API app"): its domain folder, `mode.ts`, `config.ts`,
+   `app.module.ts`, `main.ts`, `index.ts`, `lambforge.yaml`, `package.json`;
+   then the wiring - `apps/api` (`app.module.ts`, `package.json`,
+   `build:e2e`), the e2e `Entry` / `BUNDLES` and composition `SUBGRAPHS`,
+   `TARGETS` in `scripts/deploy-lambdas.mjs`, `subgraphs` of
+   `apps/gateway/lambforge.yaml`, the CI pick lines; its collection in
+   `COLLECTIONS` (`packages/server/src/database/database.tokens.ts`); the
+   live types in `packages/server/src/live/` and the subscription in
+   `apps/subscriptions`.
+2. **Access**: the fields in `packages/server/src/auth/permissions/user.ts`,
+   every mutation in `auth/permissions/audit.ts` (`audit.spec.ts` fails
+   otherwise), the codes in `packages/shared/src/activity`.
+3. **Daily job**: `TodoJobsResponder` + `todos.jobs.ts` - move them to the
+   app that owns your data (keep the outbox sweep); the scheduler expects
+   `{ date, reminders, redelivered }` on `starter.jobs.daily`
    (`apps/scheduler/src/main.ts`), so keep or change both sides.
 4. **Notifications**: `TODOS_DUE` in `NOTIFICATION_TYPES`, `TODOS` in
    `NOTIFICATION_CATEGORIES` / `CATEGORY_OF`, its texts in `messages.ts`.
 5. **Shared**: `packages/shared/src/todos`, `TODO_FORM` in `FORMS` (+ texts).
-6. **Admin**: `admin.service.ts` reads the `todos` collection for its counts
+6. **Admin**: `apps/admin/src/admin/admin.service.ts` reads the `todos` collection for its counts
    (`todosOpen`, `todosDone`, a person's `todos`) - point them at your data.
 7. **Frontend**: `app/todos/`, `PATHS` / `PAGES`, the route in
    `app.module.ts`, the folder in `features` of `apps/frontend/eslint.config.mjs`,

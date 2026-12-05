@@ -1,6 +1,6 @@
 ---
 name: new-app
-description: Turn this starter into a real application - right after cloning (rename.mjs, your Lambforge project id, the `environment` secret, first deploy), replace the `todos` example with the app's first domain (the exact files it spans across api / shared / frontend / e2e / mcp), add another lambda (a split-off domain, a REST webhook, a cron job). USE WHEN starting a new product from this repo, right after cloning it, or when adding a new app under apps/.
+description: Turn this starter into a real application - right after cloning (rename.mjs, your Lambforge project id, the `environment` secret, first deploy), replace the `todos` example with the app's first domain (the exact files it spans across apps/todos / packages/server / shared / frontend / e2e / mcp), add another lambda (another API app = a subgraph, a REST webhook, a cron job). USE WHEN starting a new product from this repo, right after cloning it, or when adding a new app under apps/.
 ---
 
 # Start a new app from the starter
@@ -14,7 +14,7 @@ npm install                                   # regenerates the lockfile
 cp apps/api/.env.example apps/api/.env
 npm run infra                                 # NATS on :4222 (docker) - or PUBSUB=memory in .env
 npm run build:shared
-npm start                                     # api :9000 (/altair) + web :1234
+npm start                                     # api :9000 (every app's module, /altair) + web :1234
 npm run verify && npm run e2e:frontend        # green before changing anything
 ```
 
@@ -23,9 +23,8 @@ Then (skill `deploy`, "First time"):
 1. Your project id into `lambforge.project.json` (`projectId`), then
    `npx gcli project:use <your project id>`.
 2. The `nats-plugin` and `mongodb-plugin`, the secret `environment`
-   (`MONGO_URI`, `NATS_SERVER_URI`, `FIREBASE_PROJECT_ID`, `SERVICE_KEY`,
-   `GATEWAY_URL`, `APP_URL`, `NODE_ENV=production`, optional mail / admin /
-   push keys).
+   (`MONGO_URI`, `NATS_SERVER_URI`, `FIREBASE_PROJECT_ID`, `APP_URL`,
+   `NODE_ENV=production`, optional `SERVICE_KEY`, mail / admin / push keys).
 3. `npm run deploy`; the site's host into the Firebase project's
    authorized domains.
 4. Your own Firebase project (optional): `FIREBASE_*` in the `web` object of
@@ -46,25 +45,40 @@ Then (skill `deploy`, "First time"):
 
 ## The `todos` example - every file it spans
 
-**API** (`apps/api`)
-- `src/app/todos/` (module, controller, pubsub controller, service, jobs,
-  records, types, index).
-- `app.module.ts` (`TodosModule`), `app.constants.ts` (`'todos'` in
-  `DOMAINS`, `REMINDER_DAYS`), `src/modes/api.ts` + `modes/subscriptions.ts`
-  (`API_DOMAINS`), `aliases.cjs` + `tsconfig.json` (`@todos`),
-  `eslint.config.mjs` (`domains`).
-- `database/database.tokens.ts` (`'todos'` in `COLLECTIONS`),
-  `database/mongo-stores.ts` (`INDEXES`), `database/memory-stores.spec.ts`.
+**The app** (`apps/todos`) - the whole lambda: `src/todos/` (module,
+controller, service, jobs + `todos.jobs.responder.ts`, records, types,
+index), `mode.ts`, `config.ts`, `app.module.ts`, `main.ts`, `index.ts`,
+`lambforge.yaml`, `package.json`, `project.json`. Rename it into your first
+app, or delete it once your app exists - and with it its wiring:
+`apps/api/src/app.module.ts` + `apps/api/package.json` (dependency,
+`build:e2e`), `Entry` / `BUNDLES` in `apps/api/e2e/support/api-server.ts`,
+`SUBGRAPHS` in `apps/api/e2e/composition.e2e-spec.ts`, `TARGETS` in
+`scripts/deploy-lambdas.mjs`, `subgraphs` in `apps/gateway/lambforge.yaml`,
+the pick lines in `.github/workflows/lambforge-deploy.yml`.
+
+**Layers** (`packages/server/src`)
+- `live/todos.ts` (`Todo` / `TodoChange` types, `todosChannel` - both
+  `apps/todos` and `apps/subscriptions` serve them) + its export in
+  `live/index.ts`.
+- `base/constants.ts` (`REMINDER_DAYS`), `database/database.tokens.ts`
+  (`'todos'` in `COLLECTIONS`), `database/mongo-stores.ts` (`INDEXES`),
+  `database/memory-stores.spec.ts`.
 - `auth/permissions/user.ts`, `audit.ts`, `permissions.spec.ts`.
-- `admin/admin.service.ts` + `admin.types.ts` (`todosOpen`, `todosDone`,
-  per-person `todos` count).
-- **Keep the daily job**: `runDailyJobs` + `JobReportType` live in
-  `todos.controller.ts` / `todos.types.ts` and the outbox sweep in
-  `todos.jobs.ts` - move them to your domain (the scheduler calls it; its
-  report fields are in `apps/scheduler/src/main.ts`).
-- `e2e/todos.e2e-spec.ts`, the todo constants in `e2e/support/scenario.ts`,
-  the todo cases in `auth.e2e-spec.ts`, `subscriptions.e2e-spec.ts`,
-  `admin.e2e-spec.ts`.
+
+**Other apps**
+- `apps/subscriptions/src/subscriptions/todos.subscription.ts` + its line
+  in `subscriptions.module.ts`.
+- `apps/admin/src/admin/admin.service.ts` + `admin.types.ts` (`todosOpen`,
+  `todosDone`, per-person `todos` count).
+- `apps/account/src/forms/forms.controller.ts` (the todo form).
+- **Keep the daily job**: `TodoJobsResponder` answers
+  `starter.jobs.daily` over NATS and `todos.jobs.ts` does the reminders +
+  the outbox sweep - move both to the app that owns your data (the
+  scheduler's subjects and report fields are in `apps/scheduler/src/main.ts`).
+
+**API e2e** (`apps/api/e2e`) - `todos.e2e-spec.ts`, the todo constants in
+`support/scenario.ts`, the todo cases in `auth.e2e-spec.ts`,
+`subscriptions.e2e-spec.ts`, `admin.e2e-spec.ts`, `composition.e2e-spec.ts`.
 
 **Shared** (`packages/shared/src`)
 - `todos/` + its export in `index.ts`; `TODO_FORM` in `forms/index.ts` and
@@ -97,17 +111,49 @@ a changelog fragment (skill `changelog`).
 
 | Need | How |
 |---|---|
-| A domain that needs its own scaling | the same `apps/api` source, a new mode (skill `federation-gateway`, "Split a domain") |
+| Another API app (a subgraph) - a new domain | below, "Another API app" |
 | Webhook, upload, any REST endpoint | skill `plain-lambda-function` (public, verifies its caller) |
-| Something on a schedule | a job in `runDailyJobs`, or a new lambda (skill `cron-function`) - never a timer in the API |
+| Something on a schedule | a NATS responder in the app that owns the data + a line in `JOBS` of the scheduler, or a new lambda (skill `cron-function`) - never a timer in an app |
 | More tools for AI assistants | operations in `apps/mcp/lambforge.yaml` (skill `mcp-server`) |
 
 Every lambda is an app with `lambforge.yaml`, `build.sh`, `package.json`,
 `project.json`, `eslint.config.mjs`, `jest.config.cjs`; add it to `TARGETS`
-in `scripts/deploy-lambdas.mjs` and to the path filter of
+in `scripts/deploy-lambdas.mjs` and a pick line in
 `.github/workflows/lambforge-deploy.yml`. `npx gcli validate` checks the
-yaml. Shared code: `packages/shared` (pure) or a new `packages/<name>`
-(skill `nx-generate`).
+yaml.
+
+### Another API app (a subgraph)
+
+One app = one lambda, a plain `@gapi/core` app - no shared bootstrap
+helper; the same `AppModule` lines in several apps are accepted on purpose.
+Say it is `billing`:
+
+1. Copy `apps/todos` (or `apps/account`) to `apps/billing`: `src/mode.ts`
+   (`TRUST_GATEWAY_USER_HEADER='true'`, imported first), `config.ts`
+   (`LambforgeConfig`, pub/sub `protocol` only), `app.module.ts`
+   (`NatsModule` when `PUBSUB=nats`, `CoreModule.forRoot(LambforgeConfig)`,
+   `DatabaseModule`, `HealthModule`, the layers it uses -
+   `NotifierModule.forRoot` if it notifies - and its domain module;
+   `providers: [...authProviders]`), `main.ts` (`Bootstrap(AppModule)` +
+   `export { LambforgeConfig }`), `index.ts` (its module(s) for
+   `apps/api`), `src/billing/` (the domain).
+2. `lambforge.yaml`: `name` / `route: billing`, `network: ['private']`,
+   the `environment` secret. `package.json` `@starter/billing`,
+   `project.json` `"name": "billing"`.
+3. Local: the module in `apps/api/src/app.module.ts`, `@starter/billing`
+   in `apps/api/package.json` and a build in its `build:e2e`.
+4. Tests: `'billing'` in `Entry` / `BUNDLES` of
+   `apps/api/e2e/support/api-server.ts` and in `SUBGRAPHS` of
+   `apps/api/e2e/composition.e2e-spec.ts`.
+5. Deploy: `TARGETS` in `scripts/deploy-lambdas.mjs` (BEFORE the gateway),
+   `subgraphs` of `apps/gateway/lambforge.yaml`, the CI pick line + the
+   `mcp` line in `.github/workflows/lambforge-deploy.yml`.
+6. `npm install` (links the workspace), `npx nx sync`.
+
+Share code between lambdas through `packages/shared` (pure, both sides)
+or `packages/server` (`@starter/server`, the API apps' layers) - only what
+more than one app uses; a new layer is a folder there with its row in the
+package's ESLint `layers`, not a new package. Apps never import each other.
 
 ## Keep it true
 

@@ -45,7 +45,7 @@ packages/shared/src/forms   FORMS = { todo: TODO_FORM, announcement: ANNOUNCEMEN
 | Piece | Where |
 |---|---|
 | definitions + rules | `packages/shared/src/forms/index.ts`, texts `texts.ts` (+ `forms.spec.ts`) |
-| `form(name)` | `apps/api/src/app/forms/` (served with `account`, USER) |
+| `form(name)` | `apps/account/src/forms/` (the `account` app, USER) |
 | renderer | `apps/frontend/src/app/shared/components/dynamic-form/` |
 | served form -> rules | `apps/frontend/src/app/core/forms/form-def.ts` (`defOf`, `typeOf`) |
 | the document | `apps/frontend/src/app/core/providers/account/queries/form.query.graphql` |

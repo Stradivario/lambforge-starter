@@ -7,29 +7,39 @@
     │                                                  │
     │ Authorization: Bearer <Firebase ID token>        │ Authorization: Bearer ...
     ▼                                                  ▼
- gateway (public)  verifies the token,             api :9000 (src/main.ts, mode `local`)
-    │              the scheduler's service key        verifies the token itself,
-    │  user: {user_id, email, ...} | {system}         serves every domain over
-    ▼                                                  HTTP AND WebSocket
- api (private)     every domain, trusts `user`
+ gateway (public)  verifies the token              api :9000 (apps/api, never deployed)
+    │  user: {user_id, email, ...}                    every app's module in ONE
+    ▼                                                  process, verifies the token
+ account | admin | todos | notifications              itself, HTTP AND WebSocket
+    │   (private subgraphs, one app each, trust `user`)
     │        └──── NATS ────► subscriptions (public, WebSocket only)
     ▼                              ▲
  MongoDB                           └──WSS── browser (its own token)
 
- scheduler (cron, daily) ──► gateway ──► runDailyJobs      mcp (AI assistant) ──► gateway
+ scheduler (cron, daily) ──NATS request──► todos (starter.jobs.daily)
+ mcp (AI assistant) ──► gateway
 ```
 
 ## The parts
 
-- **`apps/api`** - the GraphQL API (`@gapi/core`, `@rxdi` DI, RxJS). One
-  source, deployed as two lambdas: `api` (the private federation subgraph,
-  every domain) and `subscriptions` (public, WebSocket only). Locally one
-  process (`local`) is both. [2. API](02-api.md)
+- **`apps/account`, `apps/admin`, `apps/todos`, `apps/notifications`** - the
+  GraphQL API (`@gapi/core`, `@rxdi` DI, RxJS), one app per lambda, each a
+  private federation subgraph. Each is a plain `@gapi/core` app: `src/mode.ts`
+  (its flags), `config.ts`, `app.module.ts`, `main.ts`. [2. API](02-api.md)
+- **`apps/subscriptions`** - the ONE public WebSocket lambda: the only
+  `@Subscription` resolvers, no database; every other app only publishes to
+  NATS (`docs/features/subscriptions.md`).
+- **`packages/server`** (`@starter/server`) - the layers the API apps stand
+  on: `base`, `database`, `auth`, `audit`, `notifier`, `live`. Bundled by
+  each app.
+- **`apps/api`** - local development only, never deployed: every app's
+  module in one process on :9000, and the API e2e suite.
 - **`apps/gateway`** - the public endpoint. No business code: the platform's
   Apollo gateway composes the subgraphs; our file is the auth function that
   runs on every request (`docs/features/federation-gateway.md`).
-- **`apps/scheduler`** - a scale-to-zero cron lambda: once a day it calls
-  `runDailyJobs` through the gateway with the service key (SYSTEM).
+- **`apps/scheduler`** - a scale-to-zero cron lambda: once a day it asks
+  `starter.jobs.daily` over NATS (request / reply); `apps/todos` answers. No
+  gateway, no service key.
 - **`apps/mcp`** - a yaml-only lambda: curated GraphQL operations as tools
   for an AI assistant that acts as the signed-in person
   (`docs/features/assistant.md`).
@@ -42,17 +52,21 @@
 
 ## The domains
 
-| Domain | Owns | Notes |
+| App (lambda) | Owns | Notes |
 |---|---|---|
-| `account` | `users`; with it `admin` and `forms` | `me`, `viewer`, `activity`, `form(name)`, the admin panel |
-| `todos` | `todos` | THE example - replace it (`docs/features/todos.md`) |
-| `notifications` | `notifications`, `notification_preferences`, `push_subscriptions` | the inbox, settings, the live stream |
+| `account` | `users` | `me`, `viewer`, `activity`, `form(name)` (the forms) |
+| `admin` | - (reads the others through the store) | the admin panel |
+| `todos` | `todos` | THE example - replace it (`docs/features/todos.md`); answers the daily job |
+| `notifications` | `notifications`, `notification_preferences`, `push_subscriptions` | the inbox, settings; the outbox listener |
+| `subscriptions` | - | the live stream (`notificationReceived`, `todoChanged`) |
 
-Below the domains, layers every domain uses: `database` (the document
-store), `auth` (who is calling, permission maps), `audit` (the `activity`
-trail), `notifier` (the outbox `notification_events` and its delivery).
-Domains never import each other; one may READ another's collection through
-the store.
+Below the apps, the layers of `packages/server`: `base` (`ENVIRONMENT`, the
+context, the errors), `database` (the document store), `auth` (who is
+calling, permission maps), `audit` (the `activity` trail), `notifier` (the
+outbox `notification_events` and its delivery, the `Notification` type),
+`live` (the live events two apps serve). Only what more than one app uses
+goes there. Apps never import each other; one may READ another's collection
+through the store.
 
 ## A request, end to end (add a todo)
 
@@ -61,8 +75,9 @@ the store.
    leaves the browser.
 2. The effect sends `create-todo.mutation.graphql` through `ApiProvider`;
    Apollo adds the Bearer token and `x-lang`.
-3. The gateway verifies the token and forwards `user`.
-4. The API's `ON_REQUEST_HANDLER` builds `context.user`; the `RESOLVER_HOOK`
+3. The gateway verifies the token and forwards `user` to the `todos`
+   subgraph.
+4. Its `ON_REQUEST_HANDLER` builds `context.user`; the `RESOLVER_HOOK`
    finds `createTodo` in the USER permission map.
 5. `TodosController.createTodo` -> `TodosService.create`: the same form
    check, insert with `userId: user.id`, `AuditLog.after` (`TODO_CREATED`),
@@ -77,12 +92,15 @@ the store.
 - **A gateway in front of a private API**: sign-in is checked once, at the
   edge; more subgraphs can join the same endpoint; the same graph is
   published as an MCP server.
-- **One API source, entry files per mode** (`main.ts` local, `main.api.ts`,
-  `main.subscriptions.ts`), picked at deploy time by `!switch` in
-  `lambforge.yaml`: the gateway cannot carry WebSockets and the API behind it
-  is private, so subscriptions need a public twin - the same code. Each entry
-  bakes its mode into the artifact (trusting the `user` header is safe only on
-  the private lambda). A domain that grows gets its own mode and lambda.
+- **One app per lambda, in the framework's own shape**: each subgraph is a
+  plain `@gapi/core` app (`mode.ts`, `config.ts`, `app.module.ts`,
+  `main.ts`) with its own `lambforge.yaml`, bundle and scaling - no mode
+  switch, no shared bootstrap helper (the same `AppModule` lines in several
+  apps are accepted on purpose). Each `mode.ts` bakes its flags into the
+  artifact (trusting the `user` header is safe only on a private lambda).
+  The gateway cannot carry WebSockets and the subgraphs are private, so ONE
+  public app serves every subscription. Locally `apps/api` imports every
+  app's module into one process - a new domain is a new app.
 - **NATS between the lambdas**: the pod that handles a mutation holds no
   sockets; a subject per audience lets the broker route each event to the
   pods that do. The notification outbox uses it to nudge the deliverer.
@@ -94,7 +112,8 @@ the store.
 - **Memory by default in development**; production requires MongoDB and
   refuses to start without it. NATS is the default everywhere
   (`PUBSUB=memory` for tests and a single local process).
-- **The only clock is the scheduler**: no timers inside the API.
+- **The only clock is the scheduler**: no timers inside an app; it asks
+  the app that owns the data over NATS, inside the project.
 - **Lambdas are apps**: each has its own `lambforge.yaml`; a webhook or a
   scheduled job is a new folder (skill `new-app`).
 

@@ -6,8 +6,8 @@
 # src/index.ts. Every key that function returns is forwarded to every subgraph
 # as a request header (`user`, `authorization`, `x-lang`).
 #
-# Behind it: the private subgraph `api` (apps/api: every domain). A domain
-# split into its own lambda = a new mode there + its route in `subgraphs`.
+# Behind it: the private subgraphs, one app each (apps/account, admin, todos,
+# notifications). A new domain = a new app + its route in `subgraphs`.
 #
 # Create order: the subgraphs first (at least one running GraphQL lambda must
 # exist), then the gateway. Same cluster for all of them.

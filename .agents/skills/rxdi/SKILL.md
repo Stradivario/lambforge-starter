@@ -10,7 +10,7 @@ compatibility: opencode
 DI framework reference for `@rxdi/core`, which underpins `@gapi/core` (the
 API) and the frontend's modules and services. This repo uses
 `InjectionToken` + `lazy: true` async factories for connections
-(`apps/api/src/app/database` — see `data-access`) and `Container.get(...)`
+(`packages/server/src/database` — see `data-access`) and `Container.get(...)`
 only in bootstrap code and permission validators (see `auth-permissions`).
 Frontend components and effects inject with `@Inject(X) private x!: X`.
 
@@ -92,12 +92,12 @@ export class AppModule {}
 ```
 
 `lazy: true` + an async `useFactory` is this repo's standard for connections
-(`DatabaseModule.forRoot` in `apps/api/src/app/database/database.module.ts`):
+(`DatabaseModule.forRoot` in `packages/server/src/database/database.module.ts`):
 `Bootstrap()` awaits the factory before controllers and services start, so a
 failed connection stops the app instead of leaving a "Ready" but broken pod.
 A provider whose `deps` include a lazy provider must be `lazy: true` too
 (`'x' is a lazy provider (lazy: true): a provider that depends on it must be
-lazy too` at startup otherwise — see `apps/api/src/app/database/database.module.ts`).
+lazy too` at startup otherwise — see `packages/server/src/database/database.module.ts`).
 
 ## InjectionToken
 

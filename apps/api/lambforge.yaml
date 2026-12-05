@@ -21,7 +21,7 @@ function:
   # (docs/features/deployment.md). Changing a value restarts every lambda
   # that mounts the secret - no redeploy needed.
   # `secrets` mounts it; `envSecrets` copies its keys into process.env BEFORE
-  # the bundle loads (app.constants.ts and auth.config.ts read them at import).
+  # the bundle loads (@starter/server's base/constants.ts and auth/auth.config.ts read them at import).
   secrets: ['environment']
   envSecrets: ['environment']
   env: nodejs-graphql

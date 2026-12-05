@@ -17,7 +17,7 @@ not in a service. The forms today: `todo` (todos page: add / edit) and
 |---|---|
 | The model (`FieldDef`, `FormDef`), the forms (`TODO_FORM`, `ANNOUNCEMENT_FORM`, `FORMS`), the rules (`validateForm`, `isVisible`, `formInput`, `initialValues`, `formView`) | `packages/shared/src/forms/index.ts` |
 | Every text: labels, placeholders, hints, options, messages - `en` + `bg` | `packages/shared/src/forms/texts.ts` (`<form>.<field>`, `.placeholder`, `.hint`, `.error`, `.<OPTION>`) |
-| `form(name)` - the definition in the caller's language (`FormDefinition`) | `apps/api/src/app/forms/` (served with `account`) |
+| `form(name)` - the definition in the caller's language (`FormDefinition`) | `apps/account/src/forms/` (the `account` app) |
 | The server-side check | the service, first: `todos.service.ts` `check()`, `admin.service.ts` `announce()` |
 | `<dynamic-form>` - a CONTROLLED element (no state of its own) | `apps/frontend/src/app/shared/components/dynamic-form/` |
 | The served form -> the shared rules (enum NAMES -> values) | `apps/frontend/src/app/core/forms` (`defOf`, `typeOf`) |

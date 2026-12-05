@@ -69,9 +69,15 @@ export interface LambdaContext {
 
 ## Talking to the app
 
-- Through the gateway, like every client (`apps/scheduler`): the GraphQL
-  operation + an identity the API accepts. A machine identity = the
-  service key -> SYSTEM, whose permission map lists exactly what it may call.
+- Through the gateway, like every client: the GraphQL operation + an
+  identity the API accepts. A machine identity = the service key
+  (`x-service-key` = `SERVICE_KEY` of the secret) -> SYSTEM, whose
+  permission map (`packages/server/src/auth/permissions/system.ts`, empty
+  in the starter) lists exactly what it may call - add its mutations there
+  and to `permissions.spec.ts`.
+- Inside the project, machine to machine: NATS request / reply to a
+  responder in the app that owns the data, no gateway, no key
+  (`apps/scheduler` -> `starter.jobs.daily`, skill `cron-function`).
 - Never open the API's MongoDB from a second lambda: the API owns its data,
   and its rules (ownership, audit, notifications) would be skipped.
 
@@ -88,12 +94,12 @@ export interface LambdaContext {
   itself (verify the Firebase token like `apps/gateway/src/index.ts`, or a
   provider's webhook signature - which needs the raw body) BEFORE doing work.
 - Explain scale / secret choices in `lambforge.yaml` comments.
-- Register the app: `TARGETS` in `scripts/deploy-lambdas.mjs`, the path
-  filter in `.github/workflows/lambforge-deploy.yml`, a feature doc.
+- Register the app: `TARGETS` in `scripts/deploy-lambdas.mjs`, a pick
+  line in `.github/workflows/lambforge-deploy.yml`, a feature doc.
 
 ## Test
 
 The work is a function of its inputs: export it and pass the boundary in
-(`runDailyJobs(settings, fakeFetch)` in `apps/scheduler/src/main.spec.ts`).
+(`runJobs(settings, fakeConnect)` in `apps/scheduler/src/main.spec.ts`).
 By hand after deploy: `npx gcli lambda:test --name <name>`, logs
 `npx gcli lambda:log --name <name>`.

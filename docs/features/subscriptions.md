@@ -1,7 +1,7 @@
 # Subscriptions (live updates)
 
 **Status:** built 2026-12-02 · **Feature:** `subscriptions` · lambda
-`subscriptions` (public, WebSocket only), built from `apps/api`.
+`subscriptions` (public, WebSocket only), its own app `apps/subscriptions`.
 
 The API pushes events to browsers over a WebSocket: a todo changed on one
 device appears on the person's other devices (`todoChanged`), and a new
@@ -10,27 +10,28 @@ notification rings the bell (`notificationReceived`) - without a reload.
 ## How it works
 
 ```
- browser ──HTTPS──► gateway ──► api (private)       a service publishes on
+ browser ──HTTPS──► gateway ──► account | admin | todos | notifications (private)
+    │                               │               a service publishes on
     │                               │               todos.<userId> / notifications.<userId>
     │                             NATS
     │                               ▼
     └────WSS──────► subscriptions (public, WebSocket only) ──► that person's sockets
 ```
 
-- **One source, several lambdas.** `apps/api/lambforge.yaml` switches on
-  `API_MODE` at deploy time (`!switch`):
+- **One app has subscriptions, every other app only publishes.**
 
-  | API_MODE | Lambda / route | Network | Entry | Serves |
-  |---|---|---|---|---|
-  | `api` | `api` | private | `src/main.api.ts` | every domain (`account`, `todos`, `notifications`) for the gateway; trusts the `user` header |
-  | `subscriptions` | `subscriptions` | public, GET only | `src/main.subscriptions.ts` | subscriptions only (domains `notifications`, `todos`) |
-  | `local` (default) | - (never deployed) | - | `src/main.ts` | `gcli start`: every domain, HTTP + WebSocket in one process |
+  | App | Lambda / route | Network | Serves |
+  |---|---|---|---|
+  | `apps/subscriptions` | `subscriptions` | public, GET only | the ONLY `@Subscription` resolvers (`notifications.subscription.ts`, `todos.subscription.ts`); no database; `mode.ts`: `SUBSCRIPTIONS_ONLY=true`, `TRUST_GATEWAY_USER_HEADER=false` |
+  | `apps/account`, `admin`, `todos`, `notifications` | their own routes | private | queries + mutations for the gateway; trust the `user` header; `config.ts` pub/sub `protocol` only - they PUBLISH |
+  | `apps/api` | - (never deployed) | - | `npm start`: every app's module, HTTP + WebSocket in one process |
 
-  Each entry imports `src/modes/<mode>.ts` first, which sets the mode's
-  flags (`API_DOMAINS`, `TRUST_GATEWAY_USER_HEADER`, `SUBSCRIPTIONS_ONLY`)
-  before the app reads the environment - the pod is never given `API_MODE`.
-- **Why a second lambda:** the federation gateway does not proxy WebSockets,
-  and the API behind it is private. Locally one process serves both.
+  Each app's `main.ts` imports its `src/mode.ts` first, which sets its
+  flags before anything reads the environment - the pod is never given a
+  mode variable.
+- **Why a separate lambda:** the federation gateway does not proxy
+  WebSockets, and the subgraphs behind it are private. Locally one process
+  serves both.
 - **NATS in between.** A service publishes with `PubSubService` (over
   `@rxdi/nats`); the subscriptions lambda's pods subscribe to the subjects
   their sockets asked for. One subject per audience (`todos.<userId>`,
@@ -44,8 +45,11 @@ notification rings the bell (`notificationReceived`) - without a reload.
   that socket. `@Subscribe` refuses a guest and builds the subject from the
   VERIFIED user id, never from an argument.
 - **The subscriptions lambda is locked down:** no HTTP GraphQL route
-  (`graphql.skipRouteRegistration`), and the resolver hook answers
-  `Subscriptions only` to any query or mutation sent over the socket.
+  (`graphql.skipRouteRegistration`), no query or mutation in its schema but
+  the runtime's `status`: a query over the socket fails validation
+  ("Cannot query field"), a mutation "Schema is not configured to execute
+  mutation operation."; the resolver hook answers `Subscriptions only` to
+  anything else.
 - **Frontend.** `ApiProvider.listen(<document>)` subscribes over the socket
   (`GRAPH_WS_URL`, opened lazily with the first subscription). Every connect,
   reconnects included, takes a FRESH token (`connectionParams` in
@@ -59,30 +63,36 @@ notification rings the bell (`notificationReceived`) - without a reload.
 
 1. Publish from the service after the save: `this.pubsub.publish(channel(user.id), payload)`
    inside `defer`, a failed publish logged (see `TodosService.publish`).
-2. A `*.pubsub.controller.ts` with `@Subscribe((self, _args, ctx) => ...asyncIterator(channel(ctx.user.id)))`
-   that refuses a non-USER/ADMIN (see `TodosPubSubController`).
-3. The field in `auth/permissions/user.ts` (as `subscription`).
-4. The domain in `API_DOMAINS` of `src/modes/subscriptions.ts`.
+2. The event type and the channel function in `packages/server`
+   (`live/`): both the publishing app and `apps/subscriptions` use them.
+3. A `<name>.subscription.ts` in `apps/subscriptions/src/subscriptions/`
+   (listed in `subscriptions.module.ts`) with
+   `@Subscribe((self, _args, ctx) => ...asyncIterator(channel(ctx.user.id)))`
+   that refuses a non-USER/ADMIN (see `TodosSubscription`).
+4. The field in `packages/server/src/auth/permissions/user.ts` (as
+   `subscription`).
 5. A `.subscription.graphql` document, `npm run introspect`, an effect with
    `this.api.listen(...)`.
 6. A case in `apps/api/e2e/subscriptions.e2e-spec.ts`. Skill `subscriptions`.
 
 ## Files
 
-- `apps/api/lambforge.yaml` - the `!switch` on `API_MODE`.
-- `apps/api/src/main.ts`, `main.api.ts`, `main.subscriptions.ts`, `src/modes/`.
-- `apps/api/src/config.ts` - `pubsub` (protocol, path `/subscriptions`,
-  authentication), `graphql.skipRouteRegistration`.
-- `apps/api/src/app/app.module.ts` - `NatsModule.forRoot`, the NATS liveness check.
-- `apps/api/src/app/auth/subscription-auth.ts`, `auth.providers.ts` (the
+- `apps/subscriptions/` - `lambforge.yaml` (public, GET), `src/mode.ts`
+  (the flags), `src/config.ts` (`pubsub`: protocol, path `/subscriptions`,
+  authentication; `graphql.skipRouteRegistration`), `src/app.module.ts`
+  (`NatsModule.forRoot`, the NATS liveness check; no database).
+- The publishing apps' `src/config.ts` - pub/sub `protocol` only.
+- `packages/server/src/auth/subscription-auth.ts`, `auth.providers.ts` (the
   subscriptions-only guard), `permissions/user.ts`.
-- `apps/api/src/app/todos/todos.pubsub.controller.ts`, `todos.records.ts`
-  (`todosChannel`); `apps/api/src/app/notifications/notifications.pubsub.controller.ts`,
-  `notifier/notifier.tokens.ts` (`notificationsChannel`).
+- `apps/subscriptions/src/subscriptions/todos.subscription.ts`,
+  `packages/server/src/live/todos.ts` (`TodoChangeType`, `todosChannel`);
+  `apps/subscriptions/src/subscriptions/notifications.subscription.ts`,
+  `packages/server/src/notifier/notifier.tokens.ts` (`notificationsChannel`),
+  `notifier/notification.types.ts`.
 - `apps/frontend/src/app/core/core.module.ts` (`connectionParams`),
   `core/providers/api/` (`listen`), `core/providers/*/subscriptions/`,
   `todos/store/todos-effects.ts`, `core/app/app-effects.ts`.
-- `scripts/deploy-lambdas.mjs` - targets `api` and `subscriptions`.
+- `scripts/deploy-lambdas.mjs` - the `subscriptions` target (one per app).
 
 ## Config
 
@@ -102,7 +112,8 @@ Local NATS: `npm run infra` (docker). Without docker: `PUBSUB=memory` in
 npm run e2e:api            # subscriptions.e2e-spec: real tokens, real WebSocket; a todo change reaches
                            # the person's other devices and nobody else; the WebSocket-only entry is locked down
 E2E_NATS_URI=nats://localhost:4222 E2E_MONGO_URI=mongodb://localhost:27017 npm run e2e:api
-                           # + api and subscriptions as two processes over NATS (notification-pipeline)
+                           # + account, admin, notifications, subscriptions as separate processes
+                           #   over NATS + MongoDB (notification-pipeline)
 npx nx e2e frontend -- todos.spec.ts notifications.spec.ts   # live changes; a refused socket connects again
 ```
 
@@ -119,8 +130,8 @@ at http://localhost:8222 (`/subsz?subs=1` lists the subjects in use).
 | Symptom | Cause |
 |---|---|
 | Live only after a refresh | the socket re-sent an expired token: `connectionParams` must fetch a fresh one (a stale build?) |
-| Mutations work, live does not (deployed) | `GRAPH_WS_URL` in the bundle; `api` and `subscriptions` on the same NATS |
-| `Subscriptions only` | a query was sent to the WebSocket lambda |
+| Mutations work, live does not (deployed) | `GRAPH_WS_URL` in the bundle; the publishing app and `subscriptions` on the same NATS |
+| `Subscriptions only` / `Cannot query field` | a query was sent to the WebSocket lambda |
 
 ## Security model
 

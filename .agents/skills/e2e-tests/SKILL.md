@@ -75,7 +75,8 @@ expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: tru
 - Roles: `me: me('ADMIN')`, a guest `me: GUEST` (the sign-in card).
 - `trackErrors(page)` before `goto`, `expect(errors).toEqual([])` at the end.
 - The mock allows every header: a header the REAL API's CORS refuses passes
-  here - a new request header needs `apps/api/src/config.ts` and the
+  here - a new request header needs every API app's `src/config.ts`
+  (`apps/*/src/config.ts`) and the
   preflight case of `apps/api/e2e/auth.e2e-spec.ts`.
 - Every spec runs at phone width too (`phone` = Pixel 7): fix the overflow,
   do not skip the project.
@@ -84,11 +85,11 @@ expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: tru
 
 `npm run e2e:live` builds the API bundles, then `global-setup.ts` starts a
 stand-in token service (signs ID tokens like Firebase; its JWKS replaces
-Google's) and the BUILT `apps/api/dist/local.js` (every domain, memory data
+Google's) and the BUILT `apps/api/dist/local.js` (every app's module, memory data
 and pub/sub, `PLATFORM_ADMIN_EMAIL=root@example.com`). No mock: permissions,
 ownership and the rules are the real ones. `support/people.ts`: `signIn(browser,
 uid, { name, email, verified, push, lang })` gives a person with a page and `graphql(...)`,
-`open(person, path)`, `runDailyJobs()`, `unique()`. Serial, one worker;
+`open(person, path)`, `unique()`. Serial, one worker;
 each test makes its own people (`admin.spec.ts`, `push.spec.ts` - real web
 push through a stand-in push service and the service worker).
 

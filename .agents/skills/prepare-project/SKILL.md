@@ -34,10 +34,10 @@ npm run build:shared                          # the apps import packages/shared'
 ## 3. Run it
 
 ```bash
-npm start            # api :9000 (+ /altair playground) and web :1234
+npm start            # api :9000 (every app's module, + /altair playground) and web :1234
 ```
 
-Run it in the background and wait for `[api] started at http://localhost:9000/graphql`
+Run it in the background and wait for `[api] local: every app in one process, http://localhost:9000/graphql`
 and Parcel's `Server running at http://localhost:1234`. Check:
 `curl -s -X POST localhost:9000/graphql -H 'content-type: application/json' -d '{"query":"{ viewer { role } }"}'`
 answers `{"data":{"viewer":{"role":"GUEST"}}}`. Open http://localhost:1234 -

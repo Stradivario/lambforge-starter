@@ -17,7 +17,8 @@ named in `mcpGraph` (`gateway`) when its pod starts and exposes:
 - one tool per entry of `mcpOperations`, named after the OPERATION, its
   variables = the tool's input, the schema's descriptions (the `description`
   of each `@Query` / `@Mutation` and of every type field in
-  `apps/api/src/app/**/*.types.ts`) = the tool's documentation;
+  `apps/*/src/**/*.types.ts` and `packages/server/src/**/*.types.ts`) = the
+  tool's documentation;
 - the built-ins `introspect`, `search`, `validate` and `execute` (ANY
   operation of the graph).
 
@@ -56,9 +57,9 @@ plumbing; no method uses it yet. To keep something for people:
 | Path | What |
 |---|---|
 | `apps/mcp/lambforge.yaml` | the lambda: `mcpGraph`, `mcpForwardHeaders`, `mcpOperations`, scaling |
-| `apps/api/src/app/**/*.types.ts`, `*.controller.ts` | the descriptions = the tool docs |
+| `apps/*/src/**/*.types.ts`, `*.controller.ts`, `packages/server/src/**/*.types.ts` | the descriptions = the tool docs |
 | `apps/gateway/src/index.ts` | passes `x-lambforge-via` on |
-| `apps/api/src/app/auth/auth-context.ts`, `app.context.ts` | `user.via` |
+| `packages/server/src/auth/auth-context.ts`, `base/context.ts` | `user.via` |
 | `packages/shared/src/i18n/messages.ts` | `error.people-only` (en + bg) |
 
 ## Add or change a tool
@@ -86,7 +87,7 @@ URL: `https://functions.lambforge.com/<projectId>/mcp` (streamable HTTP;
 ## How to test
 
 ```bash
-npx gcli validate                 # the yaml (and every API_MODE variant)
+npx gcli validate                 # every yaml
 npm run e2e:api                   # the operations' fields exist and are allowed (todos, auth)
 ```
 

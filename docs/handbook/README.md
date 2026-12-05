@@ -8,7 +8,7 @@ How the system is built and how to work on it. The handbook explains;
 | # | Guide | Read it when |
 |---|---|---|
 | 1 | [Architecture](01-architecture.md) | first - the parts, a request end to end, local vs deployed |
-| 2 | [API](02-api.md) | modes, layers, domains, services, the document store, RxJS |
+| 2 | [API](02-api.md) | one app per lambda, the layers of packages/server, domains, services, the document store, RxJS |
 | 3 | [Frontend](03-frontend.md) | components, the store loop, documents, the app store, live data |
 | 4 | [Code structure](04-code-structure.md) | before adding a file, module, route or import |
 | 5 | [Testing](05-testing.md) | what to test where; writing and running specs and e2e |

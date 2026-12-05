@@ -9,11 +9,11 @@
 
 ```bash
 npm test                 # all unit specs
-npm run e2e:api          # builds the three API entries, then runs them
+npm run e2e:api          # builds each app's bundle + apps/api's local one, then runs them
 npm run e2e:frontend     # starts Parcel if needed (or reuses :1234)
 npm run e2e:live         # the live suite
 npm run verify           # lint + typecheck + test + e2e:api + changelog check
-npx nx test api -- notifier -t "delivered once"
+npx nx test @starter/server -- notifier -t "delivered once"
 npx nx e2e frontend -- todos.spec.ts --project=phone
 ```
 
@@ -32,23 +32,30 @@ await firstValueFrom(notifier.send({ to: [{ userId: 'ada', email: null, name: nu
 expect(await firstValueFrom(stores.collection('notifications').find({ userId: 'ada' }))).toHaveLength(1);
 ```
 
-Where they are: API `auth/` (auth-context, permissions, audit), `database/`
-(memory-stores), `notifier/`; shared `dates`, `forms`, `i18n`, `todos`;
+Where they are: `packages/server/src` `auth/` (auth-context, permissions,
+audit), `database/` (memory-stores), `notifier/`; shared `dates`, `forms`, `i18n`, `todos`;
 frontend `core/app` (reducer), `core/i18n`, `core/theme`,
 `shared/styles`, `notifications/` (view); gateway; scheduler.
 
 ## API e2e
 
-The harness (`e2e/support/api-server.ts`) runs the artifact:
-`startApi('api')` and `startApi('subscriptions')` are the two deployed
-entries, `startApi('local')` the one-process one. `token-issuer.ts` signs
+The harness (`e2e/support/api-server.ts`) runs the artifact: each app's own
+bundle (`startApi('account' | 'admin' | 'todos' | 'notifications' |
+'subscriptions')`, what its lambda runs) and `startApi('local')`, the
+one-process `apps/api`. `token-issuer.ts` signs
 real ID tokens, `subscription-client.ts` opens real WebSockets,
 `scenario.ts` makes people and holds the todo documents. Because it is the
 real server, these specs catch what unit specs cannot: a resolver missing
 from the permission maps, a type that does not build, a provider that fails
 at bootstrap, a header trusted where it must not be.
-`notification-pipeline.e2e-spec.ts` needs `E2E_NATS_URI` and
-`E2E_MONGO_URI` (skipped otherwise).
+`composition.e2e-spec.ts` checks, on each subgraph's own SDL, that the
+gateway can compose them (a type served twice is identical, a root field
+belongs to one subgraph). `notification-pipeline.e2e-spec.ts` (account ->
+admin -> notifications -> subscriptions) needs `E2E_NATS_URI` and
+`E2E_MONGO_URI`; the daily-job case of `todos.e2e-spec.ts` needs
+`E2E_NATS_URI` (`support/jobs.ts`: it runs the scheduler's own code over
+NATS) - skipped otherwise. `npm run infra` starts NATS; CI has a NATS
+service.
 
 ## Browser e2e
 

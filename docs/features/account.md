@@ -1,7 +1,8 @@
 # Account (who is calling, the users record, the audit trail)
 
-**Status:** built 2026-12-02 · **Feature:** `account` · domain `account`
-(lambda `api`, served together with `admin` and `forms`).
+**Status:** built 2026-12-02 · **Feature:** `account` · app / lambda
+`account` (`apps/account`, a private subgraph; it also serves the forms) +
+the `audit` layer (`packages/server`).
 
 The API's answer to "who is this?" and "what did they change?". Signing in
 records the account in `users` (first / last seen, the language), so the
@@ -24,9 +25,10 @@ which they see on `/profile`.
 - **The users record** (`UserRecord` in `account.service.ts`): `id` (Firebase
   uid), `email`, `name`, `picture`, `language`, `firstSeenAt`, `lastSeenAt`.
   The source of truth for identity stays Firebase - this is a record of use.
-  Other domains read it by collection, never by import (the daily job,
+  Other apps read it by collection, never by import (the daily job,
   `admin.service.ts`).
-- **The audit trail** (`app/audit`, a layer below every domain):
+- **The audit trail** (`packages/server/src/audit`, a layer every app
+  stands on):
   `AuditLog.record(user, { action, subject?, detail? })`, or in a pipe after
   the save `this.audit.after(user, entry | (saved) => entry)`. A row in
   `activity`: `id, userId, at, actor (name / e-mail / id), action, subject,
@@ -35,7 +37,8 @@ which they see on `/profile`.
   newest first (1..500).
 - **`activity(limit)`** - the caller's own trail (default 50), without
   `userId`. The admin panel reads everyone's (`adminActivity`).
-- **The audit map** (`auth/permissions/audit.ts` `MUTATION_AUDIT`): every
+- **The audit map** (`packages/server/src/auth/permissions/audit.ts`
+  `MUTATION_AUDIT`): every
   mutation lists the `ACTIVITY_ACTIONS` it records, or `{ none: 'why' }`.
   `audit.spec.ts` fails when a mutation of USER / ADMIN / SYSTEM is missing
   from it, when it names an unknown code, or when a code is never used - a
@@ -46,15 +49,15 @@ which they see on `/profile`.
 | `createTodo` / `updateTodo` / `deleteTodo` | `TODO_CREATED` / `TODO_UPDATED` / `TODO_DELETED` |
 | `setTodoDone` | `TODO_DONE` or `TODO_REOPENED` |
 | `adminAnnounce` | `ANNOUNCEMENT_SENT` |
-| `runDailyJobs`, the inbox and notification settings, `adminRedeliverNotification` | none (reason in the map) |
+| the inbox and notification settings, `adminRedeliverNotification` | none (reason in the map) |
 
 ## Files
 
 | Path | Responsibility |
 |---|---|
-| `apps/api/src/app/account/` | module, controller (`me`, `viewer`, `activity`), service (`UserRecord`), types |
-| `apps/api/src/app/audit/audit-log.ts` | `AuditLog`, `ActivityRecord` |
-| `apps/api/src/app/auth/permissions/audit.ts` (+ `audit.spec.ts`) | the audit map |
+| `apps/account/src/account/` | module, controller (`me`, `viewer`, `activity`), service (`UserRecord`), types |
+| `packages/server/src/audit/audit-log.ts` | `AuditLog`, `ActivityRecord` |
+| `packages/server/src/auth/permissions/audit.ts` (+ `audit.spec.ts`) | the audit map |
 | `packages/shared/src/activity/index.ts` | `ACTIVITY_ACTIONS` - the codes |
 | `apps/frontend/src/app/core/providers/account/queries/` | `me`, `activity`, `form` documents |
 | `apps/frontend/src/app/core/session/`, `core/app/` | `me` -> the session; the app store's `user$` |
@@ -68,7 +71,7 @@ which they see on `/profile`.
 2. `this.audit.after(user, { action, subject })` in the service, after the
    save.
 3. The mutation in `MUTATION_AUDIT` (`auth/permissions/audit.ts`).
-4. `npx nx test api -- audit` passes.
+4. `npx nx test @starter/server -- audit` passes.
 
 Never put a secret or a whole record into `detail` - names of changed
 fields at most (see `updateTodo`).
@@ -76,7 +79,7 @@ fields at most (see `updateTodo`).
 ## How to test
 
 ```bash
-npx nx test api -- audit permissions     # the audit map, who may call me / activity
+npx nx test @starter/server -- audit permissions   # the audit map, who may call me / activity
 npm run e2e:api                          # auth.e2e-spec (viewer, roles), admin.e2e-spec (users, the trail)
 npx nx e2e frontend -- profile.spec.ts   # the activity list
 ```

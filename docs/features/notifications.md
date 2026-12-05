@@ -1,8 +1,9 @@
 # Notifications
 
-**Status:** built 2026-12-02 · **Feature:** `notifications` · domain
-`notifications` (lambda `api`; the live stream on lambda `subscriptions`) +
-the `notifier` layer every domain uses.
+**Status:** built 2026-12-02 · **Feature:** `notifications` · app / lambda
+`notifications` (`apps/notifications`, a private subgraph and the outbox
+listener; the live stream on lambda `subscriptions`) + the `notifier` layer
+(`packages/server`) every app uses.
 
 People are told what concerns them: in the bell (live), on `/notifications`,
 by e-mail for things to act on, and by web push on every device they
@@ -11,7 +12,7 @@ allowed. Each person switches e-mail / push per category on `/profile`.
 ## The pipeline (every notification goes through it)
 
 ```
-a service (any domain, any lambda)
+a service (any app, any lambda)
   -> Notifier.send({ to, language?, facts, link, email?, exceptUserId? })
        1. an EVENT in `notification_events` (the outbox: recipients, facts,
           link, email?, status PENDING) - nothing is lost if a pod restarts
@@ -33,12 +34,16 @@ a service (any domain, any lambda)
      older than 30 s and FAILED ones (fewer than 3 attempts) are delivered again
 ```
 
-**Who delivers.** A process that serves the `notifications` domain and is
-not the WebSocket-only lambda - deployed: `api`; locally: the one process.
-Without NATS (`PUBSUB=memory`) the process that sent it delivers. With NATS
-and no such process, events wait in the outbox for the sweep. The dispatcher
-is started by `NotificationsController`'s constructor (controllers are built
-after the database is connected).
+**Who delivers.** `NOTIFICATION_DELIVERY`, set in each app's `src/mode.ts`
+(never in the secret): `nudge` (the default: write the row + nudge over
+NATS), `listener` (`apps/notifications`: listens on the subject, delivers,
+sweeps at start), `here` (`apps/api`, the one local process: delivers at
+once). Without NATS (`PUBSUB=memory`) the process that sent it delivers.
+With NATS and the `notifications` lambda down, events wait in the outbox for
+the sweep. The dispatcher is started by `NotificationsController`'s
+constructor (controllers are built after the database is connected). An app
+that sends needs `NotifierModule.forRoot` in its `AppModule`, or it exits at
+start with `ServiceNotFoundError: Service 'mailer'`.
 
 **Facts, not sentences.** A notification stores `type, actor, subject,
 detail, amount, dueDate, count, link`; `notificationText(lang, facts)`
@@ -116,11 +121,13 @@ Own data only: every query carries `userId: user.id`.
 |---|---|
 | `packages/shared/src/notify/` | the contract: subject, categories, channels, `allows`, push payload, `deviceLabel` |
 | `packages/shared/src/i18n/notifications.ts`, `messages.ts` | types, facts, texts |
-| `apps/api/src/app/notifier/notifier.service.ts` | `Notifier` (outbox + nudge), `NotificationDispatcher` (claim, deliver, sweep) |
-| `apps/api/src/app/notifier/notifier.tokens.ts` | records, `Mailer`, `Pusher`, `notificationsChannel` |
-| `apps/api/src/app/notifier/{mailers,pushers}.ts` | Resend / log; web-push (VAPID) / off |
-| `apps/api/src/app/notifier/notifier.module.ts` | `NotifierModule.forRoot({ resendApiKey, from, vapid })` |
-| `apps/api/src/app/notifications/` | the inbox, the settings API, the subscription; starts the dispatcher |
+| `packages/server/src/notifier/notifier.service.ts` | `Notifier` (outbox + nudge), `NotificationDispatcher` (claim, deliver, sweep) |
+| `packages/server/src/notifier/notifier.tokens.ts` | records, `Mailer`, `Pusher`, `notificationsChannel` |
+| `packages/server/src/notifier/{mailers,pushers}.ts` | Resend / log; web-push (VAPID) / off |
+| `packages/server/src/notifier/notifier.module.ts` | `NotifierModule.forRoot({ resendApiKey, from, vapid })` |
+| `packages/server/src/notifier/notification.types.ts` | the `Notification` type (served by `notifications` AND `subscriptions`) |
+| `apps/notifications/src/notifications/` | the inbox, the settings API; starts the dispatcher (`src/mode.ts`: `NOTIFICATION_DELIVERY=listener`) |
+| `apps/subscriptions/src/subscriptions/notifications.subscription.ts` | `notificationReceived` |
 | `apps/frontend/src/app/core/app/` | the bell: inbox state, live listening, `live(...)` |
 | `apps/frontend/src/app/core/pwa/push.ts` | permission, subscribe / unsubscribe (Observables) |
 | `apps/frontend/src/app/notifications/` | the inbox page |
@@ -129,7 +136,7 @@ Own data only: every query carries `userId: user.id`.
 
 ## Config
 
-`environment` secret / `apps/api/.env`: `RESEND_API_KEY` (empty = e-mails
+`environment` secret / `apps/api/.env` (local): `RESEND_API_KEY` (empty = e-mails
 are logged), `MAIL_FROM` (a sender on a domain verified in your Resend
 account), `APP_URL` (links in e-mails), `APP_NAME`,
 `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY`, `WEB_PUSH_SUBJECT`.
@@ -139,11 +146,12 @@ them later drops every device that allowed notifications.
 ## How to test
 
 ```bash
-npx nx test api -- notifier        # per channel, preferences, claim-once, the sweep, dropped devices
+npx nx test @starter/server -- notifier   # per channel, preferences, claim-once, the sweep, dropped devices
 npx nx test frontend               # app-reducer.spec (a live notification once), notifications-view.spec
 npm run e2e:api                    # subscriptions.e2e-spec: a notification arrives in the right bell
 E2E_NATS_URI=nats://localhost:4222 E2E_MONGO_URI=mongodb://localhost:27017 npm run e2e:api
-                                   # + notification-pipeline.e2e-spec: the deployed shape (api + subscriptions)
+                                   # + notification-pipeline.e2e-spec: the deployed shape
+                                   #   (account, admin, notifications, subscriptions over NATS + MongoDB)
 npx nx e2e frontend -- notifications.spec.ts profile.spec.ts shell.spec.ts
 npm run e2e:live                   # push.spec: real API -> stand-in push service -> the real service worker
 ```
@@ -151,8 +159,9 @@ npm run e2e:live                   # push.spec: real API -> stand-in push servic
 ## How to debug
 
 - Nothing arrives: the event in `notification_events` - `status`, `result`,
-  `attempts` (also the admin panel's Notifications tab). PENDING for long = no
-  delivering process listening (`[notifier] can not listen for events`); the
+  `attempts` (also the admin panel's Notifications tab). PENDING for long = the
+  `notifications` lambda is not listening (down, not `listener` in its
+  `mode.ts`, another NATS; `[notifier] can not listen for events`); the
   daily job sweeps it.
 - In the bell but no push: the person's `notification_preferences`, their
   `push_subscriptions` (`lastError`); `pushPublicKey` empty = no VAPID keys.

@@ -1,26 +1,27 @@
-# 2. API (`apps/api`)
+# 2. API (one app per lambda)
+
+The API is several apps - one per lambda - on one package of layers:
 
 ```
-src/main.ts                local entry (mode `local`): Bootstrap(AppModule) + export { LambforgeConfig }
-src/main.api.ts            lambda `api`: imports modes/api.ts first, then main
-src/main.subscriptions.ts  lambda `subscriptions`: modes/subscriptions.ts first
-src/modes/                 the flags of each deployed mode (API_DOMAINS, TRUST_GATEWAY_USER_HEADER, SUBSCRIPTIONS_ONLY)
-src/config.ts              LambforgeConfig: graphql path, port, CORS, pubsub
-src/app/app.constants.ts   ENVIRONMENT (everything read from process.env), DOMAINS, serves(), today(), now()
-src/app/app.context.ts     GraphqlContext, IUserType, roles
-src/app/app.errors.ts      refusal / notFound / refuse - errors in the caller's language
-src/app/app.module.ts      NatsModule + CoreModule + DatabaseModule + HealthModule + layers + domains + auth hooks
-src/app/database/          connection + the document store (@database)
-src/app/auth/              who is calling + permission maps + the audit map (@auth)
-src/app/audit/             AuditLog - the activity trail (@audit)
-src/app/notifier/          Notifier + NotificationDispatcher - the outbox (@notifier)
-src/app/account/ admin/ forms/   domain `account`
-src/app/todos/             domain `todos` (the example)
-src/app/notifications/     domain `notifications`
-e2e/                       Jest against the built bundles
+apps/<app>/                   account | admin | todos | notifications (private subgraphs), subscriptions (public WebSocket)
+  src/mode.ts                 the app's flags (TRUST_GATEWAY_USER_HEADER, NOTIFICATION_DELIVERY, SUBSCRIPTIONS_ONLY), imported FIRST
+  src/config.ts               LambforgeConfig: graphql path, port, CORS, pubsub
+  src/app.module.ts           NatsModule (PUBSUB=nats) + CoreModule.forRoot(LambforgeConfig) + DatabaseModule + HealthModule + the layers it needs + its domain module(s); providers authProviders
+  src/main.ts                 Bootstrap(AppModule) + export { LambforgeConfig }
+  src/index.ts                the app's module(s), for the local apps/api
+  src/<domain>/               the domain (apps/todos/src/todos/; account has account/ + forms/)
+  lambforge.yaml, package.json (@starter/<app>), build.sh, project.json
+packages/server/src/          @starter/server - the layers, lowest first:
+  base/                       ENVIRONMENT (constants.ts: everything read from process.env, today(), now()), context.ts (GraphqlContext, IUserType), errors.ts (refusal / notFound / refuse)
+  database/                   connection + the document store
+  auth/                       who is calling + permission maps + the audit map + the socket's auth
+  audit/                      AuditLog - the activity trail
+  notifier/                   Notifier + NotificationDispatcher - the outbox; the Notification type
+  live/                       the live events two apps serve (todos.ts: Todo, TodoChange, todosChannel)
+apps/api/                     LOCAL ONLY, never deployed: src/app.module.ts imports every app's module; e2e/ (Jest against the built bundles)
 ```
 
-## Bootstrap and modes
+## Bootstrap and flags
 
 `CoreModule.forRoot(LambforgeConfig)` starts the HTTP server and mounts
 `/graphql` locally. Deployed, the Lambforge runtime loads the bundle, applies
@@ -29,32 +30,40 @@ which is why `main.ts` exports it and why `@gapi/core`, `@rxdi/*`, `graphql`
 and `rxjs` are `external` in `lambforge.yaml` (the image ships them; a second
 bundled copy breaks decorators and DI).
 
-`app.module.ts` imports a domain's modules only when the process serves it
-(`serves('todos')`): `ENVIRONMENT.DOMAINS` comes from `API_DOMAINS`, set by
-the mode file. `api` = every domain; `subscriptions` = `notifications,todos`
-(their pubsub controllers); `local` = every domain.
+Each app's `main.ts` imports `./mode` first: the flags are set before any
+module reads `ENVIRONMENT`, so the pod is never given a mode variable. The
+subgraphs set `TRUST_GATEWAY_USER_HEADER=true`; `apps/notifications` also
+`NOTIFICATION_DELIVERY=listener` (the outbox listener); `apps/subscriptions`
+`SUBSCRIPTIONS_ONLY=true` and `TRUST_GATEWAY_USER_HEADER=false`; `apps/api`
+`NOTIFICATION_DELIVERY=here`. No shared bootstrap helper: the same
+`AppModule` lines in several apps are accepted on purpose - an app imports
+only the layers it uses (one that notifies needs `NotifierModule.forRoot`).
 
 ## Layers
 
-Lowest first (`apps/api/eslint.config.mjs`): config -> database -> auth ->
-audit -> notifier -> the domains. A file never imports a higher layer;
-domains never import each other (each could become its own lambda). What two
-domains need goes in a layer; data of another domain is read through
-`Stores` by collection name (`admin.service.ts`, `todos.jobs.ts`).
+Lowest first (`layers` in `packages/server/eslint.config.mjs`): base ->
+database -> auth -> audit -> notifier -> live, then the apps. A file never
+imports a higher layer; apps never import each other. What two apps need
+goes in a layer (only that: an app's own code stays in the app); data of
+another app is read through `Stores` by collection name
+(`admin.service.ts`, `todos.jobs.ts`). Inside an app imports are relative;
+from outside only `@starter/server` and `@starter/shared`.
 
 ## A domain
 
 | File | Holds |
 |---|---|
-| `<d>.types.ts` | graphql-js types - the schema (with descriptions) |
+| `<d>.types.ts` | graphql-js types - the schema (with descriptions); a type two apps serve lives in `packages/server` instead |
 | `<d>.controller.ts` | resolvers: thin, return the service's Observable |
-| `<d>.pubsub.controller.ts` | subscriptions: the channel from the verified user |
 | `<d>.service.ts` | the logic: form check, owner scope, audit, publish, notify |
-| `<d>.records.ts` | the stored record (generated type + server fields), channel names |
-| `<d>.jobs.ts` | what the daily job does for this domain |
+| `<d>.records.ts` | the stored record (generated type + server fields) |
+| `<d>.jobs.ts`, `<d>.jobs.responder.ts` | what the daily job does for this app, and its NATS responder |
 | `<d>.module.ts`, `index.ts` | wiring; the entry point exports the module |
 
-A service method's shape (`todos.service.ts`):
+Subscriptions are not in the domain: they live in `apps/subscriptions`
+(`todos.subscription.ts`: the channel from the verified user).
+
+A service method's shape (`apps/todos/src/todos/todos.service.ts`):
 
 ```ts
 create(user: IUserType, input: ITodoInput): Observable<ITodo> {
@@ -102,20 +111,26 @@ undefined, 'forbidden')`, `notFound(user.lang, 'thing.todo')` -
 
 ## Authorization
 
-Registered in `app.module.ts` (`authProviders`): who is calling (per HTTP
+Registered in each app's `app.module.ts` (`authProviders` from
+`@starter/server`): who is calling (per HTTP
 request, and once per WebSocket), and may this role call this field. Default
 deny; every mutation in the audit map. Details:
 `docs/features/platform-auth.md`, skill `auth-permissions`.
 
 ## The daily job
 
-The scheduler calls `runDailyJobs` (SYSTEM only) once a day; it is
-idempotent (a person is reminded once a day) and also sweeps the
-notification outbox. A new recurring job is a method called from it - never
-a timer in the API (skill `cron-function`).
+The scheduler asks `starter.jobs.daily` over NATS (request / reply) once a
+day; `TodoJobsResponder` in `apps/todos` answers (`@NatsCall`, a queue
+group: one pod). The job is idempotent (a person is reminded once a day) and
+also sweeps the notification outbox. A new recurring job is a responder in
+the app that owns the data + a line in `JOBS` of `apps/scheduler/src/main.ts`
+- never a timer in an app (skill `cron-function`).
 
 ## Running it
 
-`npx nx start api` (watch mode, `apps/api/.env`), playground at `/altair`
-(development only). The schema as the gateway sees it: `{ _service { sdl } }`.
-Health for the platform: the `HealthModule` checks in `app.module.ts`.
+`npx nx start api` (watch mode, `apps/api/.env`: every app's module in one
+process on :9000, HTTP + WebSocket), playground at `/altair` (development
+only). The schema as the gateway sees it: `{ _service { sdl } }` on an
+app's own bundle (`apps/api/e2e/composition.e2e-spec.ts` checks they
+compose). Health for the platform: the `HealthModule` checks in each app's
+`app.module.ts`.
