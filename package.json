@@ -33,7 +33,7 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@gapi/gcli": "^1.8.287",
+    "@gapi/gcli": "^1.8.314",
     "@nx/js": "22.7.0",
     "@parcel/packager-raw-url": "^2.16.4",
     "@parcel/transformer-webmanifest": "^2.16.4",
