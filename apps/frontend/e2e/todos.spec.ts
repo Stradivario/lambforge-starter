@@ -5,7 +5,6 @@ import {
   installGraphQLMock,
   makeMockState,
   todo,
-  todoChangedEvent,
   trackErrors,
 } from './support/graphql-mock';
 
@@ -124,20 +123,21 @@ test('a change on another device shows up without a refresh', async ({
   await page.goto('/');
   const items = page.getByTestId('todos-item');
   await expect(items).toHaveCount(2);
-  await expect.poll(() => state.subscriptions).toContain('TodoChanged');
+  await expect.poll(() => state.subscriptions).toContain('Changed');
 
-  // the phone adds one...
-  state.push(
-    'TodoChanged',
-    todoChangedEvent(todo({ id: 't9', title: 'Added on the phone' })),
-  );
+  // the phone adds one: only "Todo t9 created" comes - the page reads it
+  state.todos = [todo({ id: 't9', title: 'Added on the phone' }), ...list()];
+  state.changed('Todo', 'CREATED', ['t9']);
   await expect(items).toHaveCount(3);
   // ...and ticks another off; the same event twice changes nothing
-  const done = todo({ ...list()[1], done: true });
-  state.push('TodoChanged', todoChangedEvent(done));
-  state.push('TodoChanged', todoChangedEvent(done));
+  state.todos = state.todos.map((t) =>
+    t.id === list()[1].id ? { ...t, done: true } : t,
+  );
+  state.changed('Todo', 'UPDATED', [list()[1].id]);
+  state.changed('Todo', 'UPDATED', [list()[1].id]);
   await expect(items).toHaveCount(2);
-  state.push('TodoChanged', todoChangedEvent(list()[0], true));
+  state.todos = state.todos.filter((t) => t.id !== list()[0].id);
+  state.changed('Todo', 'DELETED', [list()[0].id]);
   await expect(items).toHaveCount(1);
   await expect(items).toContainText('Added on the phone');
 });

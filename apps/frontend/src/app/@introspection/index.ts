@@ -725,25 +725,32 @@ export   /**
   export interface ISubscription {
     __typename?: "Subscription";
     /**
+    description: Something the signed-in person sees changed (kind, action, ids) - read it again
+  */
+    changed: IChange;
+    /**
     description: Every new notification of the signed-in user, the moment it happens
   */
     notificationReceived: INotification;
-    /**
-    description: A change of the signed-in person's todos, on any device
-  */
-    todoChanged: ITodoChange;
 }
 
   /**
-    description: A todo of the person changed - on any of their devices
+    description: Something the signed-in person sees changed: read it again by id
   */
-  export interface ITodoChange {
-    __typename?: "TodoChange";
-    todo: ITodo;
+  export interface IChange {
+    __typename?: "Change";
     /**
-    description: It was deleted (`todo` is its last state)
+    description: The GraphQL type that changed (`__typename`)
   */
-    deleted: boolean;
+    kind: string;
+    /**
+    description: CREATED, UPDATED or DELETED
+  */
+    action: string;
+    /**
+    description: The ids of what changed
+  */
+    ids: Array<string>;
 }
 
 

@@ -91,6 +91,8 @@ export class AdminEffects {
         })),
       ),
     ).pipe(
+      // kept open (`watch*`): what the cache learns (an answer, a live
+      // change) shows without a reload
       switchMap((q): Observable<AdminAction> => {
         const s = { tab: q.tab, search: q.search, eventStatus: q.status };
         const search = s.search.trim() || null;
@@ -98,7 +100,7 @@ export class AdminEffects {
           case 'announce':
             // the form + the people it may go to, in ONE request
             return this.api
-              .readAll('adminAnnounce', [
+              .watchAll('adminAnnounce', [
                 {
                   query: 'form.query.graphql',
                   variables: { name: 'announcement' },
@@ -115,13 +117,13 @@ export class AdminEffects {
                 catchError(fail),
               );
           case 'users':
-            return this.api.read('admin-users.query.graphql', { search }).pipe(
+            return this.api.watch('admin-users.query.graphql', { search }).pipe(
               map(({ adminUsers }) => usersLoaded(adminUsers)),
               catchError(fail),
             );
           case 'notifications':
             return this.api
-              .read('admin-notification-events.query.graphql', {
+              .watch('admin-notification-events.query.graphql', {
                 status: s.eventStatus || null,
               })
               .pipe(
@@ -132,13 +134,13 @@ export class AdminEffects {
               );
           case 'activity':
             return this.api
-              .read('admin-activity.query.graphql', { limit: 200 })
+              .watch('admin-activity.query.graphql', { limit: 200 })
               .pipe(
                 map(({ adminActivity }) => activityLoaded(adminActivity)),
                 catchError(fail),
               );
           default:
-            return this.api.read('admin-overview.query.graphql').pipe(
+            return this.api.watch('admin-overview.query.graphql').pipe(
               map(({ adminOverview }) => overviewLoaded(adminOverview)),
               catchError(fail),
             );

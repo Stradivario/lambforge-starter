@@ -1,8 +1,20 @@
 name: Tests
 
-# Lint, type check, unit specs, the API e2e suite (against the built bundle)
-# and the browser e2e suite (mocked GraphQL) on every push.
-on: [push]
+# Lint, type check, unit specs, the API e2e suite (against the built bundle),
+# the browser e2e suite (mocked GraphQL) and the LIVE browser e2e suite (the
+# real API bundle, in memory) on every pushed branch and on every pull request
+# to main - a PR shows the result as its check; main deploys (see
+# lambforge-deploy.yml) only what was merged.
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+# A newer push to the same branch / PR cancels the older run.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -58,9 +70,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser e2e
         run: npm run e2e:frontend
+      - name: Live browser e2e (the real API bundle)
+        run: npm run e2e:live
+        env:
+          E2E_PORT: 1241
       - name: Traces of failed browser tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-traces
           path: apps/frontend/test-results
+          if-no-files-found: ignore

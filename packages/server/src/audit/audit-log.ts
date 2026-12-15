@@ -6,6 +6,7 @@ import { catchError, map, switchMap } from 'rxjs/operators';
 
 import type { IUserType } from '../base';
 import { now } from '../base';
+import { LiveChanges } from '../changes';
 import { Stores } from '../database';
 
 /** One line of the audit trail (`activity`). */
@@ -37,16 +38,20 @@ export interface ActivityEntry {
  */
 @Injectable()
 export class AuditLog {
-  constructor(@Inject(Stores) private stores: Stores) {}
+  constructor(
+    @Inject(Stores) private stores: Stores,
+    private changes: LiveChanges,
+  ) {}
 
   private get activity() {
     return this.stores.collection<ActivityRecord>('activity');
   }
 
   record(user: IUserType, entry: ActivityEntry): Observable<void> {
+    const id = randomUUID();
     return this.activity
       .insert({
-        id: randomUUID(),
+        id,
         userId: user.id,
         at: now(),
         actor: user.name || user.email || user.id,
@@ -55,6 +60,14 @@ export class AuditLog {
         detail: entry.detail ?? null,
       })
       .pipe(
+        // the person's own activity list (every open tab of theirs)
+        switchMap(() =>
+          this.changes.tell([user.id], {
+            kind: 'Activity',
+            action: 'CREATED',
+            ids: [id],
+          }),
+        ),
         map(() => undefined),
         catchError((e: Error) => {
           console.error('[audit] not recorded:', e.message);

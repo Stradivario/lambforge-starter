@@ -1,7 +1,7 @@
 import { Module } from '@gapi/core';
 
+import { ChangesSubscription } from './changes.subscription';
 import { NotificationsSubscription } from './notifications.subscription';
-import { TodosSubscription } from './todos.subscription';
 
 /**
  * The ONLY @Subscription resolvers of the API. Every other app publishes to
@@ -9,6 +9,6 @@ import { TodosSubscription } from './todos.subscription';
  * verified user and deliver.
  */
 @Module({
-  controllers: [NotificationsSubscription, TodosSubscription],
+  controllers: [ChangesSubscription, NotificationsSubscription],
 })
 export class SubscriptionsModule {}

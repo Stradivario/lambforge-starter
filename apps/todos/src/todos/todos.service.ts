@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Boom, Inject, Injectable, PubSubService } from '@gapi/core';
-import type { IUserType } from '@starter/server';
-import { now, today, todosChannel } from '@starter/server';
+import { Boom, Inject, Injectable } from '@gapi/core';
+import type { ChangeAction, IUserType } from '@starter/server';
+import { LiveChanges, now, today } from '@starter/server';
 import { notFound } from '@starter/server';
 import { AuditLog } from '@starter/server';
 import { Stores } from '@starter/server';
@@ -16,8 +16,8 @@ import {
   TODO_FORM,
   validateForm,
 } from '@starter/shared';
-import { defer, Observable, of, throwError } from 'rxjs';
-import { catchError, map, switchMap } from 'rxjs/operators';
+import { Observable, of, throwError } from 'rxjs';
+import { map, switchMap } from 'rxjs/operators';
 
 import type { TodoRecord } from './todos.records';
 
@@ -43,7 +43,7 @@ export class TodosService {
   constructor(
     @Inject(Stores) private stores: Stores,
     private audit: AuditLog,
-    private pubsub: PubSubService,
+    private changes: LiveChanges,
   ) {}
 
   private get todos() {
@@ -105,7 +105,7 @@ export class TodosService {
         action: 'TODO_CREATED',
         subject: t.title,
       })),
-      switchMap((todo) => this.publish(user, todo)),
+      switchMap((todo) => this.publish(user, todo, 'CREATED')),
     );
   }
 
@@ -184,7 +184,7 @@ export class TodosService {
             action: 'TODO_DELETED',
             subject: todo.title,
           }),
-          switchMap(() => this.publish(user, todo, true)),
+          switchMap(() => this.publish(user, todo, 'DELETED')),
         ),
       ),
       map(() => true),
@@ -192,25 +192,18 @@ export class TodosService {
   }
 
   /**
-   * Tell the person's other devices (the `todoChanged` subscription). The
-   * change is already saved: a failed publish is logged, never an error.
+   * Tell the person's devices: "this todo changed" (`changed`, by id - the
+   * page reads it again). The change is already saved: a failed publish is
+   * logged, never an error (LiveChanges).
    */
   private publish(
     user: IUserType,
     todo: TodoRecord,
-    deleted = false,
+    action: ChangeAction = 'UPDATED',
   ): Observable<ITodo> {
     const sent = sentTodo(todo);
-    return defer(() =>
-      Promise.resolve(
-        this.pubsub.publish(todosChannel(user.id), { todo: sent, deleted }),
-      ),
-    ).pipe(
-      map(() => sent),
-      catchError((e: Error) => {
-        console.error('[todos] change not published:', e.message);
-        return of(sent);
-      }),
-    );
+    return this.changes
+      .tell([user.id], { kind: 'Todo', action, ids: [todo.id] })
+      .pipe(map(() => sent));
   }
 }

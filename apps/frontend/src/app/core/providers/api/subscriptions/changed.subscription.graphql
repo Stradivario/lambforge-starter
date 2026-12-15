@@ -1,0 +1,7 @@
+subscription Changed {
+  changed {
+    kind
+    action
+    ids
+  }
+}

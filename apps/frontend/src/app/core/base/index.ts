@@ -8,7 +8,7 @@ import {
 } from '@rxdi/graphql-client';
 import { DocumentNode } from 'graphql';
 import { identity, MonoTypeOperatorFunction, Observable, of } from 'rxjs';
-import { map, switchMap } from 'rxjs/operators';
+import { filter, map, switchMap } from 'rxjs/operators';
 
 import { Without } from '@core/helpers';
 import { retryWithDelay } from '@core/operators';
@@ -51,6 +51,31 @@ export class BaseGraphqlService {
       })),
       switchMap((options) => this.graphql.query(options as never) as never),
       retry,
+    );
+  }
+
+  /**
+   * A query that stays open: the answer from the cache (the network the
+   * first time), and again every time the cache changes under it - a live
+   * change evicts what changed, Apollo reads the evicted part again and
+   * this emits the new answer. Never completes; unsubscribe to stop.
+   */
+  watchQuery(
+    options: ImportQueryMixin,
+    raw?: boolean,
+  ): Observable<{ data: IQuery }> {
+    const query = !raw
+      ? importQuery(options.query as DocumentTypes)
+      : options.query;
+    return new Observable<{ data: IQuery; loading?: boolean }>((subscriber) => {
+      const watching = this.graphql
+        .watchQuery({ ...options, query } as never)
+        .subscribe(subscriber as never);
+      return () => watching.unsubscribe();
+    }).pipe(
+      // an evicted part is being read again: wait for the whole answer
+      filter((result) => !!result.data && !result.loading),
+      map(({ data }) => ({ data })),
     );
   }
 

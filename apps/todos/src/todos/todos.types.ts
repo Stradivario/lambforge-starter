@@ -7,9 +7,38 @@ import {
   GraphQLString,
 } from '@gapi/core';
 
-// `Todo` and `TodoChange` are served by this app AND by the live stream
-// (apps/subscriptions): one definition, in @starter/server (live/todos.ts).
-export { TodoChangeType, TodoType } from '@starter/server';
+// A change reaches the person's devices as `changed { kind: "Todo" ... }`
+// (LiveChanges): the page reads the todo again - no type of its own.
+const required = (description: string) => ({
+  type: new GraphQLNonNull(GraphQLString),
+  description,
+});
+const optional = (description: string) => ({
+  type: GraphQLString,
+  description,
+});
+const flag = (description: string) => ({
+  type: new GraphQLNonNull(GraphQLBoolean),
+  description,
+});
+
+export const TodoType = new GraphQLObjectType({
+  name: 'Todo',
+  description: "One of the signed-in person's todos",
+  fields: {
+    id: required('Todo id'),
+    title: required('What needs doing'),
+    notes: optional('Notes'),
+    priority: required('LOW, NORMAL or HIGH'),
+    dueDate: optional('Due date, YYYY-MM-DD'),
+    remind: flag('Remind the person when it is due'),
+    done: flag('Done'),
+    doneAt: optional('When it was done (ISO)'),
+    overdue: flag('Open, and the due date has passed'),
+    createdAt: required('Created (ISO)'),
+    updatedAt: required('Last changed (ISO)'),
+  },
+});
 
 /** The fields of the `todo` form (packages/shared/src/forms). */
 const todoFields = (requireTitle: boolean) => ({

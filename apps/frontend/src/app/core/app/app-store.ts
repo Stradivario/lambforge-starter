@@ -5,16 +5,9 @@ import {
   createStore,
   Store,
 } from '@rxdi/redux-store';
-import type { Lang, NotificationCategory } from '@starter/shared';
-import { combineLatest, merge, Observable, of, Subject } from 'rxjs';
-import {
-  auditTime,
-  distinctUntilChanged,
-  filter,
-  map,
-  shareReplay,
-  switchMap,
-} from 'rxjs/operators';
+import type { Lang } from '@starter/shared';
+import { combineLatest, Observable, of, Subject } from 'rxjs';
+import { distinctUntilChanged, filter, map, shareReplay } from 'rxjs/operators';
 
 import { shallowEqual } from '@core/helpers';
 import { initialLang, LANG_STORAGE_KEY } from '@core/i18n';
@@ -42,9 +35,8 @@ import {
  * Features do not copy the session into their own store. They ask:
  *   `app.user$`             who is signed in (emits once someone is, and
  *                           again when the person changes)
- *   `app.live(...)`         the same, AND again whenever something of
- *                           those categories changed elsewhere (a live
- *                           notification) - a list page reloads on it
+ *                           (a page then reads with `api.watch*`: the
+ *                           cache, kept true by the live `changed` events)
  *   `app.withContext(m$)`   a view model + the language and who is signed
  *                           in, so a component
  *                           re-renders when the language changes
@@ -99,26 +91,6 @@ export class AppStore {
       filter((context): context is UserContext => !!context),
       distinctUntilChanged(shallowEqual),
       shareReplay(1),
-    );
-  }
-
-  /**
-   * `user$`, re-emitted when something of these categories changed
-   * categories (or after a catch-up) - load a list with it and it stays
-   * true without a refresh. Several at once arrive as one reload.
-   */
-  live(...categories: NotificationCategory[]): Observable<UserContext> {
-    return this.user$.pipe(
-      switchMap((context) =>
-        merge(
-          of(context),
-          this.effects.changed$.pipe(
-            filter((c) => c === null || categories.includes(c)),
-            auditTime(300),
-            map(() => context),
-          ),
-        ),
-      ),
     );
   }
 

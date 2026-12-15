@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@rxdi/core';
 import { createEffect, ofType } from '@rxdi/redux-store';
-import { categoryOf, NotificationCategory } from '@starter/shared';
-import { defer, EMPTY, fromEvent, merge, of, Subject, timer } from 'rxjs';
+import { defer, EMPTY, fromEvent, merge, of, timer } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -51,13 +50,6 @@ export class AppEffects {
 
   @Inject(SessionService)
   private session!: SessionService;
-
-  /**
-   * Something changed elsewhere: the category of a live notification, or
-   * null after a catch-up (a reconnect, the tab back in front) - anything
-   * may have changed. Pages reload their lists on it (`AppStore.live`).
-   */
-  readonly changed$ = new Subject<NotificationCategory | null>();
 
   /** Once: follow the session for the life of the page. */
   me$ = createEffect()((action$) =>
@@ -147,8 +139,11 @@ export class AppEffects {
    * reconnects by itself, and a stream that errors is listened to again
    * (1 s, 2 s, 4 s ... up to 30 s). Every connect sends a FRESH token
    * (core.module.ts) - the old default re-sent an expired one forever. After
-   * a reconnect the bell is read again: what came in meanwhile was not
-   * pushed. A tab back from the background or a device back online, too.
+   * a reconnect what is on screen is read again (`refreshOpen`): what came
+   * in or changed meanwhile was not pushed. A tab back from the background
+   * or a device back online, too. The `changed` stream ("this changed, by
+   * id") only forgets things in the cache; the pages that show them read
+   * them again by themselves (`api.watch*`).
    */
   notificationReceived$ = createEffect()((action$) =>
     action$.pipe(
@@ -163,9 +158,13 @@ export class AppEffects {
     ),
   );
 
-  /** The newest notifications into the bell; never an error on the page. */
+  /**
+   * The newest notifications into the bell, kept open (`watch`): the bell
+   * is always on screen, so a catch-up after a loss reads it again
+   * (`refreshOpen`). Never an error on the page.
+   */
   private inbox() {
-    return this.api.read('notifications.query.graphql', { limit: 30 }).pipe(
+    return this.api.watch('notifications.query.graphql', { limit: 30 }).pipe(
       map(({ notifications }) => notificationsLoaded(notifications)),
       catchError(() => EMPTY),
     );
@@ -175,13 +174,18 @@ export class AppEffects {
     let attempt = 0;
     return defer(() =>
       merge(
-        // after a loss: what arrived while the stream was down
-        attempt++ ? this.inbox() : EMPTY,
-        this.api.listen('notification-received.subscription.graphql').pipe(
-          tap(({ notificationReceived: n }) =>
-            this.changed$.next(categoryOf(n.type)),
-          ),
-          map(({ notificationReceived: n }) => notificationReceived(n)),
+        // after a loss: what arrived and changed while the stream was down
+        attempt++ ? this.refreshOpen() : EMPTY,
+        this.api
+          .listen('notification-received.subscription.graphql')
+          .pipe(map(({ notificationReceived: n }) => notificationReceived(n))),
+        // "this changed, by id": forget it; the pages on screen read it
+        // again (ApiProvider.watch) - never a reload of a whole page
+        this.api.listen('changed.subscription.graphql').pipe(
+          mergeMap(({ changed }) => {
+            this.api.forget(changed);
+            return EMPTY;
+          }),
         ),
       ),
     ).pipe(
@@ -198,6 +202,11 @@ export class AppEffects {
     );
   }
 
+  /** What is on screen, read again (the changes meanwhile were missed). */
+  private refreshOpen() {
+    return this.api.refreshOpen().pipe(mergeMap(() => EMPTY));
+  }
+
   private catchUp() {
     return merge(
       this.api.reconnected(),
@@ -207,8 +216,7 @@ export class AppEffects {
       fromEvent(window, 'online'),
     ).pipe(
       throttleTime(5_000),
-      tap(() => this.changed$.next(null)),
-      switchMap(() => this.inbox()),
+      switchMap(() => this.refreshOpen()),
     );
   }
 

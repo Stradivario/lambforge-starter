@@ -44,7 +44,6 @@ export class ProfileStore {
         this.effects.toggle$,
         this.effects.enable$,
         this.effects.disable$,
-        this.effects.disabled$,
         this.effects.remove$,
         this.effects.test$,
         this.effects.installApp$,

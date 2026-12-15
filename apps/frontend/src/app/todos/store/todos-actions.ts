@@ -1,7 +1,7 @@
 import type { FormErrors, FormValues } from '@starter/shared';
 import { action, payload } from 'ts-action';
 
-import type { IFormDefinition, ITodo, ITodoChange } from '@introspection/index';
+import type { IFormDefinition, ITodo } from '@introspection/index';
 
 import type { TodosTab } from './todos-state';
 
@@ -35,10 +35,14 @@ export const deleteTodo = action('[todos] delete', payload<string>());
 export const disarm = action('[todos] disarm');
 
 /**
- * A todo changed - on this device (an answer of the API) or on another one
- * (the `todoChanged` subscription). Applied idempotently.
+ * A todo changed on this device (an answer of the API), shown at once;
+ * another device's change comes through the cache (`changed` -> `watch`).
+ * Applied idempotently.
  */
-export const todoChanged = action('[todos] changed', payload<ITodoChange>());
+export const todoChanged = action(
+  '[todos] changed',
+  payload<{ todo: ITodo; deleted: boolean }>(),
+);
 export const failed = action(
   '[todos] failed',
   payload<{ message: string; id?: string }>(),

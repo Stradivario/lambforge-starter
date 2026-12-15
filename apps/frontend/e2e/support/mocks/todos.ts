@@ -13,6 +13,7 @@ export const todosResolvers: Record<string, Resolver> = {
       id: `t-new-${state.todos.length + 1}`,
     });
     state.todos = [created, ...state.todos];
+    state.changed('Todo', 'CREATED', [created.id]);
     return created;
   },
   updateTodo: ({ id, input }, state) => {
@@ -20,21 +21,19 @@ export const todosResolvers: Record<string, Resolver> = {
     Object.assign(found, input, {
       dueDate: (input as { dueDate?: string }).dueDate || null,
     });
+    state.changed('Todo', 'UPDATED', [found.id]);
     return found;
   },
   setTodoDone: ({ id, done }, state) => {
     const found = state.todos.find((t) => t.id === id)!;
     found.done = !!done;
     found.doneAt = done ? '2026-12-01T10:00:00.000Z' : null;
+    state.changed('Todo', 'UPDATED', [found.id]);
     return found;
   },
   deleteTodo: ({ id }, state) => {
     state.todos = state.todos.filter((t) => t.id !== id);
+    state.changed('Todo', 'DELETED', [String(id)]);
     return true;
   },
 };
-
-/** A `TodoChanged` payload, as the API pushes it (another device). */
-export const todoChangedEvent = (t: ITodo, deleted = false): object => ({
-  todoChanged: { __typename: 'TodoChange', deleted, todo: t },
-});
