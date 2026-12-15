@@ -86,12 +86,17 @@ connect - reconnects too - asks for a FRESH token (`connectionParams` in
 `core/core.module.ts`): re-sending the token of the last HTTP request made a
 socket expire after an idle hour and be refused for good ("live only after a
 refresh"). A stream that errors is listened to again, and after a reconnect,
-a tab back in front or a device back online the bell is read again - what
+a tab back in front or a device back online what is on screen is read again
+(`api.refreshOpen()`; the bell's `notifications` query is a `watch`) - what
 was published while the socket was down is in the inbox, not on the socket.
 
-Open pages follow too: a list loads with `AppStore.live(...categories)` and
-loads again when a live notification of those categories arrives, or after a
-catch-up (several within 300 ms = one reload, `auditTime`).
+Open pages follow the data through the cache, not through notifications:
+they read with `api.watch*`, and the API tells "this changed, by id"
+(`changed`, docs/features/subscriptions.md). Marking read tells
+`Notification` UPDATED (every device of the reader reads `notifications` -
+the list and its unread count - again); saving a preference or adding /
+removing a device tells `NotificationSettings` UPDATED (the profile reads
+the settings again).
 
 ## The person's settings (`/profile`)
 
@@ -126,9 +131,9 @@ Own data only: every query carries `userId: user.id`.
 | `packages/server/src/notifier/{mailers,pushers}.ts` | Resend / log; web-push (VAPID) / off |
 | `packages/server/src/notifier/notifier.module.ts` | `NotifierModule.forRoot({ resendApiKey, from, vapid })` |
 | `packages/server/src/notifier/notification.types.ts` | the `Notification` type (served by `notifications` AND `subscriptions`) |
-| `apps/notifications/src/notifications/` | the inbox, the settings API; starts the dispatcher (`src/mode.ts`: `NOTIFICATION_DELIVERY=listener`) |
+| `apps/notifications/src/notifications/` | the inbox, the settings API (tell `Notification` / `NotificationSettings`, `ChangesModule` in its `AppModule`); starts the dispatcher (`src/mode.ts`: `NOTIFICATION_DELIVERY=listener`) |
 | `apps/subscriptions/src/subscriptions/notifications.subscription.ts` | `notificationReceived` |
-| `apps/frontend/src/app/core/app/` | the bell: inbox state, live listening, `live(...)` |
+| `apps/frontend/src/app/core/app/` | the bell: inbox state (a `watch`), live listening (`notificationReceived`, `changed`), the catch-up |
 | `apps/frontend/src/app/core/pwa/push.ts` | permission, subscribe / unsubscribe (Observables) |
 | `apps/frontend/src/app/notifications/` | the inbox page |
 | `apps/frontend/src/app/profile/` | the settings page + its store |

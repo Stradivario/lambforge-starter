@@ -41,11 +41,16 @@ one process, so the whole schema) runs two generators:
 ## Files
 
 - `apps/*/src/**/*.types.ts` - each app's hand-built graphql-js types;
-  `packages/server/src/**/*.types.ts` and `packages/server/src/live/` - the
-  types two apps serve, defined once (`Notification`, `Todo`,
-  `TodoChange`).
+  `packages/server/src/**/*.types.ts` and `packages/server/src/changes/` -
+  the types two apps serve, defined once (`Notification`, `Change`).
 - `apps/api/gapi-cli.conf.yml`, `apps/frontend/gapi-cli.conf.yml`,
-  `gapi-cli.conf.yml` (root) - the generators.
+  `gapi-cli.conf.yml` (root) - the generators (`introspectionEndpoint`:
+  the local API on :9000; on another port change all three, then put them
+  back). After a merge run
+  `npx nx run-many -t introspect --parallel=1 --skip-nx-cache` - Nx may
+  replay `introspect` from its cache.
+- `apps/api` serves the schema as a graph at `/voyager` (GraphQL Voyager,
+  `@gapi/voyager`, development only - next to `/altair`).
 - `apps/frontend/src/app/core/providers/<domain>/{queries,mutations,subscriptions,fragments}/*.graphql`.
 
 ## How to debug

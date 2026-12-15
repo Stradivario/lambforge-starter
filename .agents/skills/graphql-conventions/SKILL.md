@@ -9,7 +9,8 @@ Reference: `apps/todos/src/todos/` (`todos.types.ts`, `todos.controller.ts`).
 An app's own types live in `apps/<app>/src/**/*.types.ts`; a type two apps
 serve (a subgraph + `apps/subscriptions`, or two subgraphs) is defined once
 in `packages/server/src/**` (`notifier/notification.types.ts`,
-`live/todos.ts`).
+`changes/changes.ts`). A change is never its own type with the data: it is
+`changed { kind, action, ids }` (skill `subscriptions`).
 Framework surface: skill `gapi`.
 
 ## Types

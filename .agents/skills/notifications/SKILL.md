@@ -48,8 +48,10 @@ live stream),
    `language`); apps never import each other. The sending app needs
    `NotifierModule.forRoot` in its `AppModule` (else it exits at start:
    `ServiceNotFoundError: Service 'mailer'`).
-5. `npm run build:shared`; a page that lists the thing loads with
-   `this.app.live('<CAT>')`.
+5. `npm run build:shared`. A page that lists the thing follows it through
+   the cache, not through the notification: it reads with `api.watch*`
+   and the service that changed it tells the kind (`LiveChanges.tell`,
+   skill `subscriptions`).
 6. **API e2e** on the `local` entry: the action by A puts one unread
    notification in B's `notifications` (type, subject, link) and none in A's.
    Across lambdas (the sending app -> `notifications` -> `subscriptions`
@@ -94,12 +96,16 @@ dispatcher: claim (PENDING -> SENDING, once) -> per recipient + preferences:
 - `AppEffects.notificationReceived$` (`core/app/app-effects.ts`): after
   `meLoaded`, `resetSocket()` and listen to `notificationReceived`; retry
   with backoff, `repeat` when the stream ends; after a loss re-read the
-  inbox. Catch-up on `reconnected()`, tab visible, `online`.
+  inbox. Catch-up on `reconnected()`, tab visible, `online`:
+  `api.refreshOpen()` reads again every query on screen (the bell's too).
 - The socket's `connectionParams` read a FRESH token on every connect
   (`core/core.module.ts`) - an old one is refused after an idle hour.
-- `AppStore.live(...categories)` re-emits `user$` on a live notification of
-  those categories or after a catch-up (`auditTime(300)`, never
-  `debounceTime` - it does not fire under Playwright's fixed clock).
+- Marking read tells `Notification` UPDATED and the settings tell
+  `NotificationSettings` UPDATED (`LiveChanges`): every device of the
+  person reads the bell / the profile again. Without the tell the bell's
+  `watch` would re-emit its stale cached count after the mutation (the
+  number "jumps back"). Timers in effects: `auditTime`, never
+  `debounceTime` (it does not fire under Playwright's fixed clock).
 
 ## Debug
 

@@ -17,15 +17,15 @@ Three rules, checked by ESLint (`boundaries/entry-points`,
 | `packages/server` (`@starter/server`) | base | `base/` - `constants.ts` (`ENVIRONMENT`), `context.ts`, `errors.ts` |
 | | database | `database/` - the connection and the document store |
 | | auth | `auth/` - identity, permission maps, the audit map, the socket's auth |
-| | audit | `audit/` - `AuditLog` |
+| | changes | `changes/` - `LiveChanges`: "this changed, by id" to who sees it |
+| | audit | `audit/` - `AuditLog` (tells `Activity` through `changes`) |
 | | notifier | `notifier/` - the outbox and its delivery, the `Notification` type |
-| | live | `live/` - the live events two apps serve (`todos.ts`) |
 | `apps/account`, `admin`, `todos`, `notifications`, `subscriptions` | the app | one app per lambda: `src/mode.ts`, `config.ts`, `app.module.ts`, `main.ts`, `index.ts` + its domain folder(s) (`src/todos/`; `account`: `src/account/`, `src/forms/`) - relative imports inside, `@starter/server` / `@starter/shared` from outside, never another app |
 | `apps/api` (local only) | - | `src/app.module.ts` imports every app's module by package name (`@starter/<app>`) |
 | frontend | config | `environment.ts`, `@introspection` |
 | | core | `app/core/<module>` - services used by several features |
 | | shared | `app/shared/<module>`, `app/shared/components/<name>` - reusable UI |
-| | a feature | one folder per route: `app/todos`, `app/notifications`, `app/profile`, `app/admin`, `app/welcome`, `app/not-found` |
+| | a feature | one folder per route: `app/todos`, `app/notifications`, `app/profile`, `app/admin`, `app/welcome`, `app/sign-in`, `app/not-found` |
 
 The lists live in `eslint.config.mjs`: `layers` of
 `packages/server/eslint.config.mjs` (a new layer goes there, in order), and
@@ -38,7 +38,7 @@ Files directly in a container folder are open (`core/core.module.ts`,
 ## Where does it go?
 
 - Two API apps need the same thing -> a layer of `packages/server`
-  (`audit`, `notifier`, `live`), or read the other app's collection
+  (`audit`, `changes`, `notifier`), or read the other app's collection
   through `Stores`. Only what more than one app uses goes there.
 - Two features need the same service -> frontend `core/<module>`.
 - Two features need the same component -> `shared/components/<name>`.

@@ -7,7 +7,8 @@
 e-mail is in `PLATFORM_ADMIN_EMAIL` (comma-separated, case-insensitive, the
 `environment` secret). Everyone else is refused by the permission map AND by
 `AdminService` (every method checks again: `error.admin-only`); the page's
-`AdminGuard` sends a signed-in non-admin to `/`, and the sidebar shows the
+`AdminGuard` sends a guest to `/sign-in?next=%2Fadmin` and a signed-in
+non-admin to `/`, and the sidebar shows the
 entry only to admins (`PAGES` `access: 'admin'`).
 
 **What:** the platform at a glance, read-only - except redelivering a

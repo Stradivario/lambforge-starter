@@ -1,6 +1,6 @@
 ---
 name: prepare-project
-description: Bring a fresh clone of this starter up on this machine - Node from .nvmrc, npm install, the .env, the shared package, the generated types, NATS (or in-memory pub/sub), the dev servers, `npm run verify`; then the optional next steps (rename the app, connect the Lambforge MCP and skills, a Lambforge project, the first deploy). USE WHEN someone says "prepare the project", "set it up", "get it running", "spin it up", or right after cloning; also when `npm start` / `npm run verify` fails on a new machine.
+description: Bring a fresh clone of this starter up on this machine (Windows, macOS, Linux) - `npm run setup`: Node from .nvmrc, npm install, the .env, the shared package, the generated types, NATS (or in-memory pub/sub), the dev servers, `npm run verify`; then the optional next steps (rename the app, connect the Lambforge MCP and skills, a Lambforge project, the first deploy). USE WHEN someone says "prepare the project", "set it up", "get it running", "spin it up", or right after cloning; also when `npm start` / `npm run verify` fails on a new machine.
 ---
 
 # Prepare the project
@@ -12,11 +12,28 @@ Never ask for a token and never read `~/.graphql-server/`.
 ## 1. Node and npm
 
 - `cat .nvmrc` is the Node version. `node -v` must match its major version.
-  Different: `nvm install && nvm use` (or `fnm use`, `volta install node@<v>`).
-  No version manager: tell the person to install that Node and stop.
+  Different: `nvm install && nvm use` (or `fnm use --install-if-missing`,
+  `volta install node@<v>`); Windows: nvm-windows `nvm install <v>` then
+  `nvm use <v>`. No version manager: tell the person to install that Node
+  and stop.
 - npm comes with Node (npm workspaces: ONE `npm install` at the root).
 
-## 2. Install and configure
+## 2. Install and configure: `npm run setup`
+
+```bash
+npm run setup            # Windows / macOS / Linux - tools/setup/setup.mjs
+npm run setup -- --check # only Node and NATS, changes nothing
+```
+
+It does, and prints, six steps: (1) Node against `.nvmrc` (a hint for nvm /
+nvm-windows / fnm; it never installs Node), (2) `npm install`
+(`--skip-install` skips it), (3) `apps/api/.env` from `.env.example` with
+`PUBSUB=memory` + `PERSISTENCE=memory` when MISSING - an existing `.env` is
+never overwritten, (4) builds `packages/shared`, (5) looks for docker or
+`nats-server`, (6) what to run next. Read its output; `xx` is a failure,
+`!!` a warning.
+
+By hand, the same:
 
 ```bash
 npm install                                   # every app and package
@@ -24,24 +41,32 @@ cp -n apps/api/.env.example apps/api/.env     # local settings (never committed)
 npm run build:shared                          # the apps import packages/shared's dist/
 ```
 
-`apps/api/.env` works as is for local development: in-memory data
-(`PERSISTENCE=memory`). For live events across processes it needs NATS:
-`npm run infra` (Docker: NATS on :4222). No Docker: set `PUBSUB=memory` in
-`apps/api/.env` - one process, everything still live.
+`apps/api/.env` works as is: in-memory data (`PERSISTENCE=memory`) and
+in-memory pub/sub (`PUBSUB=memory`). The local `apps/api` is ONE process with
+every app's module, so live events go through the in-process pub/sub - no
+NATS needed. NATS only for `PUBSUB=nats`, the scheduler as its own process,
+and the cross-lambda / daily-job API e2e cases (`E2E_NATS_URI`):
+
+| System | NATS |
+|---|---|
+| any with Docker | `npm run infra` (NATS on :4222) |
+| Windows | `choco install nats-server` or `scoop install nats-server`, then `nats-server` |
+| macOS | `brew install nats-server`, then `nats-server` |
+| Linux | Docker, or the release binary from https://nats.io/download/ |
 
 `npm install` warns about `allow-scripts`: harmless, nothing needs them.
 
 ## 3. Run it
 
 ```bash
-npm start            # api :9000 (every app's module, + /altair playground) and web :1234
+npm start            # api :9000 (every app's module, + /altair playground, /voyager schema graph) and web :1234
 ```
 
 Run it in the background and wait for `[api] local: every app in one process, http://localhost:9000/graphql`
 and Parcel's `Server running at http://localhost:1234`. Check:
 `curl -s -X POST localhost:9000/graphql -H 'content-type: application/json' -d '{"query":"{ viewer { role } }"}'`
 answers `{"data":{"viewer":{"role":"GUEST"}}}`. Open http://localhost:1234 -
-the sign-in card (the Lambforge accounts project: Google or e-mail).
+it goes to `/sign-in?next=%2F`, the sign-in card (the Lambforge accounts project: Google or e-mail).
 
 A port is taken (another app on :9000 / :1234)? Stop it, or run the API with
 `GRAPHQL_API_PORT=<port>`; the browser tests take `E2E_PORT=<port>`.
@@ -83,7 +108,8 @@ Both green = the project is ready. Report what you ran and the result.
 
 - `Cannot find module '@starter/shared'` / stale types -> `npm run build:shared`
   (after a schema change: API running, `npm run introspect`, then build:shared).
-- The API exits with a NATS timeout -> `npm run infra`, or `PUBSUB=memory`.
+- The API exits with a NATS timeout -> `apps/api/.env` says `PUBSUB=nats`
+  without a running NATS: `PUBSUB=memory` (the default), or start NATS.
 - Parcel `Expression expected` at a decorator -> the root tsconfig lost
   `experimentalDecorators`; a stale build -> `npx nx clean frontend`.
 - Playwright `Executable doesn't exist` -> `npx playwright install chromium`.

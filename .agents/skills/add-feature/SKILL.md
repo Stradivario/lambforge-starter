@@ -69,12 +69,18 @@ of `packages/server` (`@starter/server`).
    (one small named document per field), `npm run introspect` again,
    restart Parcel.
 2. Store in `src/app/<feature>/store/` (skill `frontend-store`): load with
-   `this.app.live('<CATEGORY>')` so the list follows live notifications
-   and reconnects (`todos-effects.ts`).
+   `this.app.user$` + `this.api.watch*(...)` (`todos-effects.ts`): the page
+   follows the cache. **A new kind that changes live** = three lines: the
+   service tells it (`LiveChanges.tell(people, { kind, action, ids })`,
+   everyone who sees it), its list fields go in `LIVE_FIELDS`
+   (`core/providers/api/live-cache.ts`), and the e2e mock's mutation calls
+   `state.changed(kind, action, ids)` (skill `subscriptions`).
 3. Page (skill `frontend-screen`), texts in `core/i18n/dict/<feature>.ts`
    in BOTH languages (skill `i18n`), look from `shared/styles` (skill `theming`).
 4. A route: `PATHS` / `PAGES` in `core/navigation/pages.ts`, the route in
-   `app.module.ts` (a guard if not for everyone - `AdminGuard`), the folder
+   `app.module.ts` (a page that needs a person gets `canActivate:
+   SignedInGuard`, an admin page `AdminGuard` - the guard waits for the
+   token, never the effect), the folder
    in `features` of `apps/frontend/eslint.config.mjs`.
 
 ## 4. Tests (skills `testing`, `e2e-tests`)
@@ -109,7 +115,7 @@ feature doc (skill `changelog`).
 2. Inside the app imports are relative; from outside only `@starter/server`
    and `@starter/shared` (skill `code-structure`).
 3. Apps never import each other. What two need is a layer of
-   `packages/server` (`audit`, `notifier`, `live`, or a new one - skill
+   `packages/server` (`audit`, `changes`, `notifier`, or a new one - skill
    `multi-tenancy`); a type two subgraphs serve is defined ONCE there.
    Reading another app's collection goes through `Stores` (`todos.jobs.ts`
    reads `users`).

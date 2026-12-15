@@ -1,6 +1,6 @@
 ---
 name: frontend-screen
-description: How to build a screen in apps/frontend - typed .graphql documents read through ApiProvider (read / readAll / write / listen), one request per page, a store per feature, @rhtml/component with State / Render / Providers and Reader actions, injected fields, the app shell and sign-in gate, PATHS / PAGES and guards, theme variables, lazy routes. USE BEFORE adding a page, component, route, form, document or provider, or when a component does not update, a service is undefined, or a query is "missing".
+description: How to build a screen in apps/frontend - typed .graphql documents read through ApiProvider (watch / watchAll / watchEach kept live by the cache, read* one-shot, write, listen), one request per page, a store per feature, @rhtml/component with State / Render / Providers and Reader actions, injected fields, the app shell, PATHS / PAGES and the route guards (SignedInGuard / AdminGuard: a guest goes to /sign-in?next=...), theme variables, lazy routes. USE BEFORE adding a page, component, route, form, document or provider, or when a component does not update, a service is undefined, or a query is "missing".
 ---
 
 # Build a screen
@@ -21,14 +21,23 @@ DI, `@rxdi/router`, Apollo through `@rxdi/graphql-client`, Parcel. Not React.
 2. **Apollo only, through `ApiProvider`** (`@core/providers`). Documents live
    in `core/providers/<domain>/{queries,mutations,subscriptions,fragments}/*.graphql`;
    code names the file, typed by `DocumentTypes`:
-   `this.api.read('todos.query.graphql', {})`,
+   `this.api.watch('activity.query.graphql', { limit: 20 })`,
    `this.api.write('set-todo-done.mutation.graphql', { id, done })`,
-   `this.api.listen('todo-changed.subscription.graphql')`. Never `fetch`.
-   Fragments are global (`...TodoFragment`), no `#import`. Everything is
-   `no-cache` and not retried: a refusal shows at once.
+   `this.api.listen('notification-received.subscription.graphql')`. Never
+   `fetch`. Fragments are global (`...TodoFragment`), no `#import`. Apollo's
+   defaults (no `fetchPolicy` anywhere), never retried: a refusal shows at
+   once.
+   - **`watch` / `watchAll` / `watchEach`** for what a page shows: the cache
+     answers, and it emits again when a live `changed` event (or a
+     catch-up) made the cache read it again. Never completes:
+     `combineLatest`, never `forkJoin`.
+   - **`read` / `readAll` / `readEach`**: one-shot, for what does not change
+     under the page (`me`, a form definition).
+   - A kind the page shows must be told by the API (`LiveChanges.tell`) and
+     listed in `LIVE_FIELDS` (skill `subscriptions`, "A new kind").
 3. **One request per page.** One small document per field; a page that needs
    several sends them as one:
-   `this.api.readAll('todos', [{ query: 'todos.query.graphql' }, { query: 'form.query.graphql', variables: { name: 'todo' } }])`
+   `this.api.watchAll('todos', [{ query: 'todos.query.graphql' }, { query: 'form.query.graphql', variables: { name: 'todo' } }])`
    (`core/graphql/combine-queries.ts` merges them; fields come back under
    their real names).
 4. **One store per feature** (`<feature>/store/`). Components keep no state
@@ -83,13 +92,21 @@ DI, `@rxdi/router`, Apollo through `@rxdi/graphql-client`, Parcel. Not React.
 
 ## Layout, sign-in, who is here
 
-- Wrap a page in `<app-shell protected>`: a guest gets the sign-in card
-  (Firebase: Google / e-mail + password, two-step verification) on the
-  address they asked for. Without `protected` the slot is shown as is
-  (`welcome-page`, public).
+- **A page that needs a person gets a guard on its route** (`app.module.ts`):
+  `canActivate: SignedInGuard` (anyone signed in) or a role's
+  (`AdminGuard`). The guard starts the session, waits until the app knows
+  who is here (the token is ready) and only then opens the page - so its
+  `enterX` effects never wait for the token themselves (no wrapper in any
+  effect). A guest goes to `/sign-in?next=<the address>` (the sign-in card;
+  after sign-in back to `next`, an in-app path only); a wrong role goes
+  home. A route with `children` matches as a prefix (`/` sees every
+  address): the guard checks only its own pages (`isCurrent`).
+- Wrap a page in `<app-shell protected>`: only the fallback for a sign-out
+  while on the page (the sign-in card in place). Without `protected` the
+  slot is shown as is (`welcome-page`, public).
 - Who is signed in: `app.withContext(...)` gives `s.context` (`UserContext`:
   `userId`, `name`, `email`, `emailVerified`, `isAdmin`) and `s.lang`;
-  effects use `this.app.user$` / `this.app.live(...)`.
+  effects use `this.app.user$` + `api.watch*`.
 - Styles: `theme` (`@shared/styles`) first, then the component's `css`. Only
   `var(--x)` for colours; check phone width (the e2e `phone` project).
 - `data-testid` on everything a test needs (`<feature>-<thing>`); keep them
@@ -105,19 +122,28 @@ Routing is @rxdi/router - never `history.pushState` / `location.href`.
    (`RouterModule.forChild([{ path: '/', component: '<feature>-page' }])`)
    importing its page component file (`todos/todos.module.ts`).
 3. `app.module.ts`: `{ path: PATHS.x, children: () => import('./x/x.module') }`,
-   + `canActivate: AdminGuard` for an admin page. A single public component:
-   `component` + `action: () => import(...)` (`/welcome`).
+   + `canActivate: SignedInGuard` (or `AdminGuard` for an admin page). A
+   single public component: `component` + `action: () => import(...)`, no
+   guard (`/welcome`, `/sign-in`).
 4. `apps/frontend/eslint.config.mjs`: add `'app/<feature>'` to `features`.
 5. Its texts in `core/i18n/dict/<feature>.ts`, merged in `i18n.ts`.
 
 Links are plain `<a href=${PATHS.x}>`; from code `@Router() private router!:
-Router` then `this.router.go(path)`; a route's `:id` is `@RouteParams() params`.
+Router` then `this.router.go(path)` (from a guard: the static `Outlet.go` -
+the outlet may not exist yet on a first load; `commands.redirect` drops a
+query string); a route's `:id` is `@RouteParams() params`.
 Where files go and how they import: skill `code-structure`.
 
 ## After changes
 
 - New / changed `.graphql` file or API schema: `npm run introspect` (API on
-  :9000), `npm run build:shared`, then restart Parcel.
+  :9000), `npm run build:shared`, then restart Parcel. After a merge Nx may
+  replay `introspect` from its cache (a new query missing from
+  `@introspection/documents.ts`):
+  `npx nx run-many -t introspect --parallel=1 --skip-nx-cache`. The API on
+  another port: `introspectionEndpoint` is in THREE files
+  (`gapi-cli.conf.yml`, `apps/api/` and `apps/frontend/`) - change all
+  three, and put them back.
 - "Cannot find module" / a stale query in the browser: `npx nx clean frontend`
   and start again.
 - `npx nx run-many -t lint typecheck test -p frontend` and

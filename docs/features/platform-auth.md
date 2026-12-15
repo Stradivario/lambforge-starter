@@ -30,8 +30,15 @@ person may touch is decided in the service: every query carries
 4. WebSockets never pass the gateway: `auth/subscription-auth.ts` verifies
    the socket's own token - the public `subscriptions` lambda sets
    `TRUST_GATEWAY_USER_HEADER=false` (`subscriptions.md`).
-5. `<app-shell protected>` shows the sign-in card to a GUEST - that is only
-   the UI; the API is what refuses.
+5. In the browser a page that needs a person has a guard on its route
+   (`SignedInGuard`, `AdminGuard` in `core/navigation/guards.ts`): it starts
+   the session, waits until the app knows who is here - the token is ready -
+   and only then opens the page, so the page's requests never go out as a
+   GUEST on a direct visit or a reload. A guest goes to
+   `/sign-in?next=<the address>` (the sign-in card; signed in, back to
+   `next` - an in-app path only), a wrong role home. `<app-shell protected>`
+   is the fallback for a sign-out while on the page. That is only the UI;
+   the API is what refuses.
 
 | Role | Who | Map |
 |---|---|---|
@@ -86,6 +93,7 @@ or sign-in answers `auth/unauthorized-domain`.
 ```bash
 npx nx test @starter/server -- auth permissions   # auth-context.spec, permissions.spec (what GUEST / SYSTEM reach), audit.spec
 npx nx test gateway                   # the edge: tokens, the service key, forwarded headers
+npx nx e2e frontend -- shell.spec.ts  # the guards: a guest -> /sign-in?next=..., back to `next`, a USER off /admin
 npm run e2e:api                       # auth.e2e-spec, subscriptions.e2e-spec (real signed tokens)
 npx nx e2e frontend -- shell.spec.ts  # the sign-in card, the navigation by role
 ```
@@ -100,7 +108,8 @@ rejected token`.
 
 | Symptom | Cause |
 |---|---|
-| `Sign in required` for a signed-in person | the field is missing from `permissions/user.ts` |
+| `Sign in required` for a signed-in person | the field is missing from `permissions/user.ts`; only on a direct visit / reload: the page's route has no guard (`SignedInGuard`), so its effect asked before the token was ready |
+| A guarded page loops / a public page asks for sign-in | a route with `children` matches as a prefix (`/` sees every address): the guard must check only its own pages (`isCurrent(route.path, pathname)` in `guards.ts`) |
 | Everyone is a GUEST after a deploy | wrong `FIREBASE_PROJECT_ID` in the gateway's secret (`[gateway] rejected token`) |
 | Admin panel refused | e-mail not verified or not in `PLATFORM_ADMIN_EMAIL` |
 | A new field does not compile in a map | stale introspection: `npm run introspect` + `npm run build:shared` |

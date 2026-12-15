@@ -12,10 +12,10 @@ Guide: `docs/handbook/04-code-structure.md`. Rule: `tools/eslint/boundaries.mjs`
 
 | App | Modules (entry point = `index.ts`) | Layers, lowest first |
 |---|---|---|
-| `packages/server` (`@starter/server`) | one folder per layer, all exported from `src/index.ts` | `base` (`constants.ts` = `ENVIRONMENT`, `context.ts`, `errors.ts`) -> `database` -> `auth` -> `audit` -> `notifier` -> `live` (ESLint `layers` in `packages/server/eslint.config.mjs`) |
+| `packages/server` (`@starter/server`) | one folder per layer, all exported from `src/index.ts` | `base` (`constants.ts` = `ENVIRONMENT`, `context.ts`, `errors.ts`) -> `database` -> `auth` -> `changes` -> `audit` -> `notifier` (ESLint `layers` in `packages/server/eslint.config.mjs`) |
 | `apps/account`, `admin`, `todos`, `notifications`, `subscriptions` | one app per lambda: `src/mode.ts`, `config.ts`, `app.module.ts`, `main.ts`, `index.ts` + its domain folder(s) (`src/todos/`; `account` has `src/account/` + `src/forms/`) | imports `@starter/server` and `@starter/shared` only - never another app |
 | `apps/api` (local only) | `src/app.module.ts` imports every app's module (`@starter/<app>`, each app's `index.ts`) | - |
-| `apps/frontend` | `app/core/<module>` (`@core/app`, `@core/i18n`, `@core/navigation`, `@core/providers`, `@core/theme`...), `app/shared/<module>` (`@shared/styles`, `@shared/icons`), `app/shared/components/<name>` (`@shared/components/dynamic-form`) | config (`environment.ts`, `@introspection`) -> core -> shared -> a feature (route folders: `todos`, `notifications`, `profile`, `admin`, `welcome`, `not-found`) |
+| `apps/frontend` | `app/core/<module>` (`@core/app`, `@core/i18n`, `@core/navigation`, `@core/providers`, `@core/theme`...), `app/shared/<module>` (`@shared/styles`, `@shared/icons`), `app/shared/components/<name>` (`@shared/components/dynamic-form`) | config (`environment.ts`, `@introspection`) -> core -> shared -> a feature (route folders: `todos`, `notifications`, `profile`, `admin`, `welcome`, `sign-in`, `not-found`) |
 | `packages/shared` | one folder per area (`activity`, `dates`, `forms`, `i18n`, `introspection`, `notify`, `todos`), all exported from `src/index.ts` | - |
 
 - Frontend: a service used by 2+ features -> `core/<module>`; a reusable
@@ -25,8 +25,9 @@ Guide: `docs/handbook/04-code-structure.md`. Rule: `tools/eslint/boundaries.mjs`
 - API: a domain = one module folder in its app (controller, service, types,
   records, jobs - `apps/todos/src/todos/`). Apps never import each other:
   what two need goes DOWN into a layer of `packages/server` (who changed
-  what -> `audit`, telling people -> `notifier`, a type two subgraphs serve
-  -> defined once, as `live/todos.ts`) - and only what more than one app
+  what -> `audit`, telling people -> `notifier`, "this changed, by id" ->
+  `changes`, a type two apps serve -> defined once, as
+  `notifier/notification.types.ts`) - and only what more than one app
   uses goes there; an app may READ another collection through `Stores`
   (skill `data-access`).
 - Both sides need it and it is pure -> `packages/shared` (form rules,

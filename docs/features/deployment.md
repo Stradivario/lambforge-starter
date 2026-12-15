@@ -17,7 +17,7 @@ starter).
 | `gateway` | `apps/gateway` | `nodejs-graphql-federation` | public: `https://functions.lambforge.com/<projectId>/gateway` |
 | `scheduler` | `apps/scheduler` | `nodejs` | private, scale to zero, time trigger `0 5 * * *` |
 | `mcp` | `apps/mcp` (yaml only) | `nodejs-graphql-mcp` | public: `https://functions.lambforge.com/<projectId>/mcp` |
-| `web` | `apps/frontend` | `static-hosting` | public: `https://<projectId>-web.lambforge.app` (gcli prints `Site:`) |
+| `web` | `apps/frontend` | `static-hosting` | public: `https://<projectId>-web.lambforge.app` (gcli prints `Site:`); `indexCacheControl: 'no-cache'` - `index.html` is revalidated on every visit, so the first visit after a deploy never shows the old site and its old lazy chunks (the hashed files stay cached) |
 
 ## How it works
 
@@ -85,9 +85,11 @@ A custom name (`<name>.lambforge.app`): a `domains:` block in
 
 ## CI
 
-- `.github/workflows/tests.yml` - every push: lint, types, specs, API e2e
-  (with a NATS service: the daily-job cases), changelog check, browser e2e
-  (traces of failures uploaded).
+- `.github/workflows/tests.yml` - every push to `main` and every pull
+  request to it (a newer run of the same branch cancels the older one):
+  lint, types, specs, API e2e (with a NATS service: the daily-job cases),
+  changelog check, browser e2e, live browser e2e against the real API
+  bundle (`npm run e2e:live`, port 1241) - traces of failures uploaded.
 - `.github/workflows/lambforge-deploy.yml` - push to `main`: deploys the
   lambdas whose app folder changed (`apps/<app>/` -> that lambda; a GraphQL
   app also -> `mcp`; `packages/server`, `packages/shared`, the lockfile, the

@@ -37,7 +37,7 @@ expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: tru
 
 - Resolvers by ROOT FIELD in `e2e/support/mocks/<domain>.ts`
   (`account.ts`: me, viewer, form, activity, admin*; `todos.ts`;
-  `notifications.ts`), so a single document and a `readAll` combined one
+  `notifications.ts`), so a single document and a `watchAll` / `readAll` combined one
   work alike. A field without a resolver FAILS the request (`e2e mock: no
   resolver for "<field>"`) - it never reaches a real API.
 - Data from the factories in `mocks/factories.ts` (`me()`, `me('ADMIN')`,
@@ -51,15 +51,21 @@ expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: tru
   - `fail: { CreateTodo: 'message' }` - operation OR root field name: the
     API refuses with that message;
   - the socket: `subscriptions` (open ones by operation name),
-    `state.push('TodoChanged', todoChangedEvent(t))` /
     `state.push('NotificationReceived', notificationEvent(notification({...})))`
-    delivers an event as the server would; `refuseSockets: 1` refuses the
-    next connect like an expired token; `socketInits` (each
+    delivers an event as the server would;
+    `state.changed(kind, action, ids)` pushes a live change (`Changed`:
+    "Todo t9 CREATED") - what the API's `LiveChanges.tell` does. A mutation
+    resolver calls it for what it changed, as the real service does
+    (`mocks/todos.ts`, `mocks/notifications.ts`); "another device" = change
+    the state, then `state.changed(...)`: the page reads it again through
+    its `watch` (`todos.spec.ts`, the activity in `profile.spec.ts`);
+    `refuseSockets: 1` refuses the next connect like an expired token; `socketInits` (each
     `connection_init` payload: token, `x-lang`) and `socketInitAt`
     (`operations.length` at each connect - "what was read after the
     reconnect": `state.operations.slice(state.socketInitAt[1])`).
 - New API field: a resolver in its `mocks/<domain>.ts`; new type: a factory;
-  new data: a `MockState` field + its default in `makeMockState`.
+  new data: a `MockState` field + its default in `makeMockState`; a new
+  kind that changes live: its mutation resolvers call `state.changed(...)`.
 
 ## Rules that save hours
 
@@ -74,7 +80,12 @@ expect(callsOf(state, 'SetTodoDone')[0].variables).toEqual({ id: 't1', done: tru
   `goto`. Timers still run, but `Date.now` stands still: `debounceTime`
   never fires (use `auditTime` in the app); and with a fixed clock (or the
   API's `FIXED_TODAY`) every timestamp is equal - never assert an order by time.
-- Roles: `me: me('ADMIN')`, a guest `me: GUEST` (the sign-in card).
+- Roles: `me: me('ADMIN')`, a guest `me: GUEST`: a guarded page sends a
+  guest to `/sign-in?next=...` (`expect(page).toHaveURL(/\/sign-in\?next=/)`),
+  a USER on `/admin` goes home (`shell.spec.ts`).
+- The cache answers a second visit: a page re-opened in the same test does
+  NOT ask again (`watch`, cache-first) - assert a re-read through a live
+  change (`state.changed`) or a catch-up, not through navigation.
 - `trackErrors(page)` before `goto`, `expect(errors).toEqual([])` at the end.
 - The mock allows every header: a header the REAL API's CORS refuses passes
   here - a new request header needs every API app's `src/config.ts`

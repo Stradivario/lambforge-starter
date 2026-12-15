@@ -35,9 +35,9 @@ an agent tool ships with. Commit and push only when asked.
 | Part | Tech | Port / lambda |
 |---|---|---|
 | `apps/account`, `apps/admin`, `apps/todos`, `apps/notifications` | **One app per lambda** (each its own `src/mode.ts`, `config.ts`, `app.module.ts`, `main.ts` -> `Bootstrap(AppModule)`, `lambforge.yaml`, bundle): `@gapi/core` GraphQL (decorators + hand-built graphql-js types), `@rxdi/core` DI, RxJS, MongoDB driver, `@gapi/ac` permissions, NATS (`@rxdi/nats`). Not NestJS, not Apollo Server, no ORM | private federation subgraphs of the same names (`account` also serves the forms; `todos` is the example domain and answers the daily job) |
-| `apps/subscriptions` | the ONE WebSocket server: the only `@Subscription` resolvers (notifications, todos); no database - every other app only PUBLISHES to NATS | lambda `subscriptions` (public, not a subgraph) |
-| `apps/api` | **local development only, never deployed**: one process that imports every app's module - the whole API on :9000, HTTP + WebSocket, no gateway; the API e2e suite lives here | :9000 |
-| `packages/server` | `@starter/server`: what more than one app stands on, a folder per layer - `base`, `database`, `auth`, `audit`, `notifier`, `live`. TypeScript, bundled by each app; building blocks (modules with `forRoot`, providers), never an app | - |
+| `apps/subscriptions` | the ONE WebSocket server: the only `@Subscription` resolvers (`notificationReceived`, `changed`); no database - every other app only PUBLISHES to NATS | lambda `subscriptions` (public, not a subgraph) |
+| `apps/api` | **local development only, never deployed**: one process that imports every app's module - the whole API on :9000, HTTP + WebSocket, no gateway, in-process pub/sub by default (`PUBSUB=memory`); `/altair` and `/voyager` (the schema as a graph) in development; the API e2e suite lives here | :9000 |
+| `packages/server` | `@starter/server`: what more than one app stands on, a folder per layer - `base`, `database`, `auth`, `changes`, `audit`, `notifier`. TypeScript, bundled by each app; building blocks (modules with `forRoot`, providers), never an app | - |
 | `apps/gateway` | Lambforge federation gateway: one auth function (Firebase ID token -> `user` header, our lambdas' service key -> SYSTEM, the caller's language) | lambda `gateway` (public: the API's URL) |
 | `apps/scheduler` | plain lambda with a time trigger: once a day it asks the apps over NATS (request / reply: `starter.jobs.daily`) | lambda `scheduler` (private, scale to zero) |
 | `apps/mcp` | no code: `lambforge.yaml` turns curated GraphQL operations into MCP tools for an AI assistant | lambda `mcp` (public) |
@@ -59,14 +59,14 @@ WebSocket.
 | `base` | `ENVIRONMENT` (`constants.ts`), the context types, the errors | `docs/handbook/02-api.md` |
 | `database` | connection module + `Stores` (one contract over MongoDB and memory), replica-set reconnect | `docs/features/connection-modules.md` |
 | `auth` | Firebase tokens, roles GUEST/USER/ADMIN/SYSTEM, default-deny permission maps, the audit map, the socket's auth | `docs/features/platform-auth.md` |
-| `audit` | who changed what (`AuditLog`) | `docs/features/account.md` |
+| `changes` | `LiveChanges.tell(people, { kind, action, ids })`: "this changed, by id" to everyone who sees it (the `changed` subscription; the browser forgets it in its Apollo cache and the page reads it again); `ChangesModule` comes with `AuditModule` | `docs/features/subscriptions.md` |
+| `audit` | who changed what (`AuditLog`; tells `Activity` CREATED) | `docs/features/account.md` |
 | `notifier` | the notification pipeline: outbox, NATS, dispatcher, bell / e-mail / push, preferences, the `Notification` type | `docs/features/notifications.md` |
-| `live` | the live events two apps need (`Todo` / `TodoChange`, `todosChannel`) | `docs/features/subscriptions.md` |
 | `apps/account` | `me` (records the account), own activity, forms | `docs/features/account.md` |
 | `apps/admin` | the platform admin panel | `docs/features/admin.md` |
 | `apps/todos` | **the example domain**: CRUD with a backend-defined form, live on every device, the daily reminder | `docs/features/todos.md` |
 | `apps/notifications` | the inbox, the settings, push devices; the outbox listener | `docs/features/notifications.md` |
-| `apps/subscriptions` | the live stream (notifications, todos) | `docs/features/subscriptions.md` |
+| `apps/subscriptions` | the live stream (`notificationReceived`, `changed`) | `docs/features/subscriptions.md` |
 | frontend | shell, sign-in (+ two-step), themes, languages, PWA, profile, inbox, admin, todos | `docs/features/README.md` |
 
 Not in the box, as recipes: multi-tenancy (skill `multi-tenancy`), a new
@@ -174,11 +174,13 @@ to this one (`../lambforge-starter-simple`; `--diff` shows the differences;
 ## Commands
 
 ```bash
+npm run setup                # Windows / macOS / Linux: Node check, npm install, apps/api/.env (if missing), builds shared, looks for NATS (--check, --skip-install)
+#   by hand, the same:
 npm install
-cp apps/api/.env.example apps/api/.env
-npm run infra                # NATS on :4222 (docker); or PUBSUB=memory in apps/api/.env
+cp apps/api/.env.example apps/api/.env   # PUBSUB=memory + PERSISTENCE=memory: nothing else to run
 npm run build:shared         # the apps import packages/shared's dist/
-npm start                    # api :9000 (every app's module, + /altair) and web :1234
+npm run infra                # NATS on :4222 (docker) - only for PUBSUB=nats, the scheduler, the cross-lambda e2e cases
+npm start                    # api :9000 (every app's module, + /altair, /voyager) and web :1234
 npx nx start api             # the API alone
 
 npm run lint                 # ESLint + Prettier + module boundaries (lint:fix to fix)
@@ -186,10 +188,11 @@ npm run typecheck
 npm test                     # Jest unit specs (src/**/*.spec.ts)
 npm run e2e:api              # Jest against the BUILT bundles: apps/api + each app's own (E2E_NATS_URI + E2E_MONGO_URI add the cross-lambda and daily-job cases)
 npm run e2e:frontend         # Playwright, GraphQL mocked (starts Parcel itself; E2E_PORT=<port> if :1234 is taken)
+npm run e2e:live             # Playwright against the real API bundle (memory data, signed tokens)
 npm run verify               # lint + typecheck + test + e2e:api + changelog check (+ sync warning)
 npm run sync:check           # the files shared with lambforge-starter-simple
 
-npm run introspect           # apps/api on :9000 -> generated types + documents
+npm run introspect           # apps/api on :9000 -> generated types + documents (after a merge: npx nx run-many -t introspect --parallel=1 --skip-nx-cache)
 npx gcli validate            # every lambforge.yaml
 npm run deploy               # every lambda -> Lambforge, after `npx gcli project:use` (skill deploy)
 node tools/setup/rename.mjs <name> "<Display name>"   # make it your app
@@ -226,15 +229,27 @@ the underlying tool directly from the root.
 
 ## Pitfalls (symptom first)
 
-- An app exits at start with a NATS timeout -> NATS is not running:
-  `npm run infra`, or `PUBSUB=memory` in `apps/api/.env`.
+- An app exits at start with a NATS timeout -> `PUBSUB=nats` (or a
+  `NATS_SERVER_URI`) but NATS is not running. The default
+  (`apps/api/.env.example`) is `PUBSUB=memory`: the local `apps/api` is ONE
+  process, live events go through the in-process pub/sub. NATS is needed
+  only for `PUBSUB=nats`, the scheduler as its own process, and the
+  cross-lambda / daily-job API e2e cases (`E2E_NATS_URI`): `npm run infra`
+  (docker) or the `nats-server` binary (skill `prepare-project`).
 - Live updates stop until a refresh / `[auth] rejected token: "exp"` in the
   `subscriptions` log -> a socket that re-sent an expired token: every
   connect must ask for a fresh one (`connectionParams` in `core/core.module.ts`;
   `docs/features/notifications.md`, Live).
-- The bell updates but the list does not -> the page loads once (from
-  `this.app.user$`); load with `this.app.live('<CATEGORY>')` and it reloads
-  on a related live notification (skill `frontend-store`).
+- A page does not update after a change made elsewhere -> 1. the service
+  does not tell the kind (`LiveChanges.tell` with everyone who sees it; a
+  `changed` frame in the browser's WS tab); 2. the kind's list fields are
+  missing from `LIVE_FIELDS` (`core/providers/api/live-cache.ts`: an edit
+  shows, a new item does not); 3. the page reads with `api.read*` instead
+  of `api.watch*`. A page that never finishes loading -> a `watch*` inside
+  `forkJoin` (it never completes; use `combineLatest`). A count that jumps
+  back after a change (the bell) -> the mutation's service does not tell
+  the kind, so the `watch` re-emits its stale cached list.
+  `docs/features/subscriptions.md`, skill `subscriptions`.
 - Notifications wait until the daily job -> with NATS, a notice is delivered
   by the outbox listener of `apps/notifications`
   (`NOTIFICATION_DELIVERY=listener` in its `mode.ts`); that lambda must be
@@ -252,7 +267,12 @@ the underlying tool directly from the root.
   members itself, look for `[database] replica set` in the log
   (`docs/features/connection-modules.md`).
 - `Sign in required` for a signed-in user -> the field is missing from
-  `packages/server/src/auth/permissions/user.ts`.
+  `packages/server/src/auth/permissions/user.ts`; or (only on a direct
+  visit / reload of the page) the page's route has no guard: a page that
+  needs a person gets `canActivate: SignedInGuard` (a role's page its
+  guard, `AdminGuard`) in `app.module.ts`. The guard waits until the token
+  is ready and sends a guest to `/sign-in?next=<the address>`; effects
+  never wait for the token themselves (skill `frontend-screen`).
 - `audit.spec` fails -> a new mutation needs its line in
   `auth/permissions/audit.ts` (an action, or `{ none: 'why' }`).
 - Sign-in fails for an account with two-step verification -> the sign-in
@@ -307,6 +327,16 @@ the underlying tool directly from the root.
   run `npm_config_userconfig=/dev/null npm ci --ignore-scripts` there; add
   the missing entries, never regenerate the whole lockfile for it.
 - Playwright `Executable doesn't exist` -> `npx playwright install chromium`.
+- After a merge a page waits forever in the browser tests / a new query is
+  missing from `@introspection/documents.ts` -> Nx replayed `introspect` from
+  its cache: run it again with the API up,
+  `npx nx run-many -t introspect --parallel=1 --skip-nx-cache`. The API on
+  another port: `introspectionEndpoint` is in three `gapi-cli.conf.yml`
+  (root, `apps/api`, `apps/frontend`) - change all three, then put them back.
+- The first visit after a deploy shows the old site -> `index.html` must
+  be revalidated: `indexCacheControl: 'no-cache'` in
+  `apps/frontend/lambforge.yaml` (stale-while-revalidate served the old
+  page and its old lazy chunks once).
 - Everyone is a GUEST after a deploy -> skill `auth-permissions`, Debug.
 - "This data graph is missing a valid configuration" -> a subgraph schema the
   gateway cannot compose (skill `federation-gateway`).

@@ -135,12 +135,15 @@ channel, never one workspace channel filtered per socket (skill `subscriptions`)
   `myWorkspaces` after `meLoaded`.
 - `AppStore.workspace$`: a `WorkspaceContext` `{ workspaceId, role,
   isAdmin, isOwner }`, `distinctUntilChanged(shallowEqual)`. Feature
-  effects `switchMap` on it (with `live(...)`) and pass `workspaceId` as a
-  variable - switching workspaces reloads every page.
+  effects `switchMap` on it (into `api.watch*`) and pass `workspaceId` as a
+  variable - switching workspaces reloads every page. A workspace change is
+  told to every member (`LiveChanges.tell(memberIds, ...)`).
 - A switcher in `shared/components/app-shell` (the user menu) dispatches
   `workspaceChosen(id)`; no workspace yet -> a "create your workspace" card.
-- A guard per role, shaped like `AdminGuard` (`core/navigation/guards.ts`):
-  wait for the workspace, redirect a too-low role home. The API refuses anyway.
+- A guard per role, a `PersonGuard` like `AdminGuard`
+  (`core/navigation/guards.ts`): waits for the person (a guest ->
+  `/sign-in?next=...`), then for the workspace, and redirects a too-low
+  role home. The API refuses anyway.
 
 ## 6. Tests
 

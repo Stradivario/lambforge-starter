@@ -78,8 +78,8 @@ map) and shares NATS + MongoDB through the same `environment` secret.
   THROUGH the gateway before calling it done.
 - **A type served by two subgraphs must be identical in both** (Apollo
   federation 1 value types): define it ONCE in `@starter/server` (as
-  `Notification` in `notifier/notification.types.ts`, `Todo` /
-  `TodoChange` in `live/todos.ts`). Otherwise an app's types are its own; a
+  `Notification` in `notifier/notification.types.ts`, `Change` in
+  `changes/changes.ts`). Otherwise an app's types are its own; a
   reference to another app's thing is an id + a display field.
 - **A field of `Query` / `Mutation` belongs to ONE subgraph.**
 - Both rules are checked without a gateway by
