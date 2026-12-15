@@ -39,7 +39,6 @@ export class TodosStore {
       // RULE: every effect must be listed here or it never runs.
       epic$: createEpicRegistry(
         this.effects.todos$,
-        this.effects.todoChanged$,
         this.effects.saveTodo$,
         this.effects.toggleDone$,
         this.effects.deleteTodo$,

@@ -68,7 +68,7 @@ export const USER: RolePermissions = {
   ...GUEST,
   todos: query,
   createTodo: mutation,
-  todoChanged: subscription,   // { subscription: { enabled: true } }
+  changed: subscription,       // { subscription: { enabled: true } }
 };
 ```
 
@@ -101,6 +101,10 @@ export const USER: RolePermissions = {
   `auth-context.ts` (`userFromGatewayHeader`) in sync.
 - `_service` and `status` stay in `guest.ts` (the gateway's SDL probe, the
   runtime health check).
+- In the browser, who may OPEN a page is the route's guard
+  (`SignedInGuard`, `AdminGuard`): it waits until the token is ready, sends
+  a guest to `/sign-in?next=<the address>` and a wrong role home. Effects
+  never wait for the token themselves. The API still decides (default deny).
 - Two-step sign-in: the first step fails with
   `auth/multi-factor-auth-required`; `secondFactors(error)` /
   `verifySecondFactor` in `platform-auth.ts` resolve it from THAT error,
@@ -112,7 +116,7 @@ export const USER: RolePermissions = {
 |---|---|
 | Everyone is GUEST when deployed | gateway log `[gateway] rejected token` (wrong `FIREBASE_PROJECT_ID` in the secret); a subgraph whose `mode.ts` does not set `TRUST_GATEWAY_USER_HEADER` |
 | Everyone is GUEST locally | the frontend's Firebase project differs from the API's `FIREBASE_PROJECT_ID`; API log `[auth] rejected token` |
-| `Sign in required` for a signed-in user | the field is missing from `permissions/user.ts` |
+| `Sign in required` for a signed-in user | the field is missing from `permissions/user.ts`; only on a direct visit / reload: the page's route lacks its guard (`SignedInGuard` / a role's guard in `core/navigation/guards.ts`) - the guard, never the effect, waits for the token |
 | `Not allowed` | the role's map lacks it (ADMIN-only) |
 | An admin is only a USER | e-mail not verified, or not in `PLATFORM_ADMIN_EMAIL` |
 | `auth/unauthorized-domain` at sign-in | the host is missing from the Firebase project's authorized domains |

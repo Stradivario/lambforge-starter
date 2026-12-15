@@ -19,6 +19,7 @@
   "dependencies": {
     "@gapi/ac": "^1.8.261",
     "@gapi/core": "^1.8.294",
+    "@gapi/voyager": "^1.8.316",
     "@rxdi/altair": "^0.7.264",
     "@rxdi/graphql-pubsub": "^0.7.264",
     "@rxdi/nats": "^0.7.264",

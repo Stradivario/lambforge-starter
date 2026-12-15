@@ -34,6 +34,7 @@ export const PATHS = {
   profile: '/profile',
   admin: '/admin',
   welcome: '/welcome',
+  signIn: '/sign-in',
 } as const;
 
 export const PAGES: Page[] = [
@@ -66,6 +67,26 @@ export const PAGES: Page[] = [
     nav: true,
   },
 ];
+
+/**
+ * The sign-in page for a guest who asked for `next` (a path of this app):
+ * after sign-in it goes there. Only an in-app path is kept - never another
+ * site (`//evil.example`) and never the sign-in page itself.
+ */
+export const signInPath = (next: string): string =>
+  isInApp(next) && next !== PATHS.welcome
+    ? `${PATHS.signIn}?next=${encodeURIComponent(next)}`
+    : PATHS.signIn;
+
+/** Where to go after sign-in: `?next=` if it is an in-app path, else home. */
+export const afterSignIn = (next: string | null): string =>
+  next && isInApp(next) ? next : PATHS.todos;
+
+const isInApp = (path: string): boolean =>
+  path.startsWith('/') &&
+  !path.startsWith('//') &&
+  !path.startsWith('/\\') &&
+  path.split('?')[0] !== PATHS.signIn;
 
 /** May this person open a page with that access? */
 export const mayOpen = (access: PageAccess, isAdmin: boolean): boolean =>

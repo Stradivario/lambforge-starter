@@ -123,3 +123,31 @@ test("the profile shows the person's own audit trail", async ({ page }) => {
   await expect(rows.first()).toContainText('Ticked a todo off');
   await expect(rows.first()).toContainText('Ship it');
 });
+
+test('the audit trail stays live: a change elsewhere tells "Activity created"', async ({
+  page,
+}) => {
+  const state = makeMockState({
+    activity: [
+      activity({ id: 'a1', action: 'TODO_CREATED', subject: 'Ship it' }),
+    ],
+  });
+  await installGraphQLMock(page, state);
+  await page.goto('/profile');
+  await page.getByTestId('lang-en').click();
+  const rows = page.getByTestId('profile-activity-row');
+  await expect(rows).toHaveCount(1);
+  await expect.poll(() => state.subscriptions).toContain('Changed');
+
+  // done on another device: the audit tells only "Activity a2 created" -
+  // the page reads its activity again, nothing else
+  const before = state.operations.length;
+  state.activity = [
+    activity({ id: 'a2', action: 'TODO_DONE', subject: 'Ship it' }),
+    ...state.activity,
+  ];
+  state.changed('Activity', 'CREATED', ['a2']);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Ticked a todo off');
+  expect(state.operations.slice(before)).toEqual(['Activity']);
+});

@@ -3,6 +3,7 @@ import { AltairModule } from '@rxdi/altair';
 import { NatsClientService, NatsModule } from '@rxdi/nats';
 import {
   authProviders,
+  ChangesModule,
   Database,
   DatabaseModule,
   ENVIRONMENT,
@@ -74,6 +75,8 @@ import { NotificationsModule } from './notifications';
         subject: ENVIRONMENT.WEB_PUSH_SUBJECT,
       },
     }),
+    // "this changed, by id" to the person's devices (LiveChanges).
+    ChangesModule,
     // This app's own domain.
     NotificationsModule,
   ],

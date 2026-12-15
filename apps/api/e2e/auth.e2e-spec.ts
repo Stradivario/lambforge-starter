@@ -97,7 +97,7 @@ describe('auth', () => {
       expect(notifications).not.toContain('todos(');
       // the one WebSocket server is apps/subscriptions
       expect(notifications).not.toContain('notificationReceived');
-      expect(todos).not.toContain('todoChanged');
+      expect(todos).not.toMatch(/\n\s+changed:/);
     });
 
     it("SYSTEM (the service key) reaches no person's data", async () => {

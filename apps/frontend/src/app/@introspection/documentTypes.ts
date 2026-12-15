@@ -15,6 +15,7 @@ export const DocumentTypes = strEnum(['activity.query.graphql',
 'admin-notification-events.query.graphql',
 'admin-overview.query.graphql',
 'admin-users.query.graphql',
+'changed.subscription.graphql',
 'notification-settings.fragment.graphql',
 'notification.fragment.graphql',
 'delete-push-subscription.mutation.graphql',
@@ -31,6 +32,5 @@ export const DocumentTypes = strEnum(['activity.query.graphql',
 'delete-todo.mutation.graphql',
 'set-todo-done.mutation.graphql',
 'update-todo.mutation.graphql',
-'todos.query.graphql',
-'todo-changed.subscription.graphql']);
+'todos.query.graphql']);
 export type DocumentTypes = keyof typeof DocumentTypes;

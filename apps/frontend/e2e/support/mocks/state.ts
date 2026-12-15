@@ -44,9 +44,19 @@ export interface MockState {
   /**
    * Push an event to every open subscription of `operationName` - what the
    * server does when something happens elsewhere. `data` is the payload's
-   * `data` (`{ todoChanged: {...} }`, with `__typename`s).
+   * `data` (`{ notificationReceived: {...} }`, with `__typename`s).
    */
   push(operationName: string, data: object): void;
+  /**
+   * What the API's `LiveChanges.tell` does: a `changed` event on the socket
+   * (kind, action, ids). A mutation resolver calls it for what it changed,
+   * as the real service does - the page reads the thing again by itself.
+   */
+  changed(
+    kind: string,
+    action: 'CREATED' | 'UPDATED' | 'DELETED',
+    ids: string[],
+  ): void;
 }
 
 export const makeMockState = (o: Partial<MockState> = {}): MockState => ({
@@ -69,6 +79,14 @@ export const makeMockState = (o: Partial<MockState> = {}): MockState => ({
   // replaced by installGraphQLMock
   push: () => {
     throw new Error('installGraphQLMock(page, state) first');
+  },
+  changed(kind, action, ids) {
+    // after the mutation's answer, like the real publish
+    setTimeout(() =>
+      this.push('Changed', {
+        changed: { __typename: 'Change', kind, action, ids },
+      }),
+    );
   },
   ...o,
 });

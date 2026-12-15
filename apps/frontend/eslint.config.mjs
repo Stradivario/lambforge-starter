@@ -12,6 +12,7 @@ const features = [
   'app/profile',
   'app/admin',
   'app/welcome',
+  'app/sign-in',
   'app/not-found',
 ];
 

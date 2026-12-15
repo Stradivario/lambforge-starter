@@ -36,11 +36,15 @@ type Deps = [AppStore];
  * in `<slot>`.
  *
  *   <app-shell>                 a public page
- *   <app-shell protected>       signed-in people; a guest gets the sign-in
- *                               card in place, on the address they asked for
+ *   <app-shell protected>       signed-in people. The route's guard already
+ *                               sent a guest to /sign-in; this is the
+ *                               fallback for a sign-out while on the page
+ *                               (the sign-in card in place) - and what the
+ *                               /sign-in page itself shows
  *
  * WHO may open a page is not decided here: the route says it
- * (`canActivate: AdminGuard` in app.module.ts) and the sidebar lists only
+ * (`canActivate: SignedInGuard` / `AdminGuard` in app.module.ts, which also
+ * wait until the token is ready) and the sidebar lists only
  * the pages of `PAGES` the person may open. A multi-tenant app adds its
  * workspace switcher to the top bar (skill `multi-tenancy`).
  */

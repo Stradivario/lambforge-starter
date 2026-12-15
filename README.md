@@ -42,21 +42,24 @@ Built in:
 ## Requirements
 
 - Node from [`.nvmrc`](.nvmrc) (24; `nvm use`), npm 11+.
-- Docker - optional, for a local NATS (`npm run infra`). Without it set
-  `PUBSUB=memory` in `apps/api/.env`.
+- Nothing else for the local API: it runs in one process with in-memory
+  data and pub/sub (`PUBSUB=memory`, the default of `apps/api/.env.example`).
+  NATS (Docker `npm run infra`, or the `nats-server` binary) only for the
+  scheduler as its own process and the cross-lambda API e2e cases.
 
 ## Start
 
 ```bash
-npm install
-cp apps/api/.env.example apps/api/.env
-npm run infra            # NATS on :4222 (docker) - or PUBSUB=memory in apps/api/.env
-npm run build:shared
+npm run setup            # Windows / macOS / Linux: Node check, npm install, apps/api/.env, build:shared, looks for NATS
 npm start                # api :9000 (every app in one process) and web :1234
 ```
 
+By hand, the same: `npm install`, `cp apps/api/.env.example apps/api/.env`,
+`npm run build:shared`.
+
 - Web app: http://localhost:1234
-- API: http://localhost:9000/graphql (playground: http://localhost:9000/altair)
+- API: http://localhost:9000/graphql (playground: http://localhost:9000/altair,
+  the schema as a graph: http://localhost:9000/voyager)
 
 Data is kept in memory until you set `PERSISTENCE=mongo` and `MONGO_URI` in
 `apps/api/.env` (`docker compose --profile mongo up -d` starts a MongoDB).

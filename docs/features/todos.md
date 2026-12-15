@@ -21,7 +21,8 @@ shape for your first real domain, then delete it ("How to replace it" below).
        1. validateForm(TODO_FORM, ...)   the same rules the page ran
        2. Stores.collection('todos')     every query carries userId: user.id
        3. AuditLog.after(...)            TODO_CREATED / UPDATED / DONE / REOPENED / DELETED
-       4. publish todos.<userId>         -> NATS -> subscriptions lambda -> todoChanged
+       4. LiveChanges.tell(owner, Todo)  -> NATS -> subscriptions lambda -> changed { kind: "Todo", action, ids }
+  every device of the owner: the cache forgets Todo:<id> / `todos`, the page's watchAll reads it again
 ```
 
 - **Ownership.** `TodosService.own()` reads `{ id, userId: user.id }`;
@@ -36,14 +37,16 @@ shape for your first real domain, then delete it ("How to replace it" below).
   `isDue`, `isOverdue`, `byUrgency` (the list's order), `daysUntil`. The API
   sorts with `byUrgency` and computes `overdue` when it sends a todo
   (`sentTodo`); the page uses the same functions for its tabs and deadlines.
-- **Live.** Every change is published on `todos.<userId>` (`todosChannel`,
-  `packages/server/src/live/todos.ts`) as `{ todo, deleted }`.
-  `TodosSubscription` in `apps/subscriptions` subscribes a socket only to its
-  own VERIFIED user's channel. `Todo` / `TodoChange` are defined once in
-  `packages/server/src/live/todos.ts`: both apps serve them. The page's
-  `todoChanged$` effect listens; the reducer applies a change idempotently
-  (the tab's own change comes back too). The list also reloads on a TODOS
-  notification or after the socket was away (`AppStore.live('TODOS')`).
+- **Live, by id.** Every change tells the owner's devices
+  `changed { kind: "Todo", action: CREATED | UPDATED | DELETED, ids }`
+  (`TodosService.publish` -> `LiveChanges.tell`; the audit line tells
+  `Activity` too) - never the todo itself. Each browser forgets it in its
+  Apollo cache (`LIVE_FIELDS.Todo = ['todos']`) and the page, which reads
+  with `api.watchAll(...)`, reads the list again through its own query. No
+  effect of its own listens. This tab's own answer is shown at once (the
+  local `todoChanged` action, idempotent); the event after it only makes
+  sure. After the socket was away: `api.refreshOpen()`.
+  (docs/features/subscriptions.md)
 - **Daily reminder.** The scheduler asks `starter.jobs.daily` over NATS
   (request / reply, no gateway); `TodoJobsResponder`
   (`todos.jobs.responder.ts`, a queue group: one pod answers) runs
@@ -67,7 +70,7 @@ shape for your first real domain, then delete it ("How to replace it" below).
 | `updateTodo(id: String!, input: TodoUpdateInput!)` | `Todo!` | USER (only the fields that change) |
 | `setTodoDone(id: String!, done: Boolean!)` | `Todo!` | USER |
 | `deleteTodo(id: String!)` | `Boolean!` | USER |
-| `todoChanged` (subscription, lambda `subscriptions`) | `TodoChange! { todo, deleted }` | USER |
+| `changed` (subscription, lambda `subscriptions`) | `Change! { kind: "Todo", action, ids }` | USER |
 
 The daily job is not in the schema: NATS `starter.jobs.daily`.
 
@@ -81,11 +84,9 @@ up to 4000; priority `LOW | NORMAL | HIGH` (default `NORMAL`); `dueDate`
 | Path | Responsibility |
 |---|---|
 | `apps/todos/src/` | the app: `mode.ts`, `config.ts`, `app.module.ts`, `main.ts`, `index.ts`; `lambforge.yaml` |
-| `apps/todos/src/todos/todos.types.ts` | `TodoInput`, `TodoUpdateInput` (re-exports `Todo`, `TodoChange`) |
-| `packages/server/src/live/todos.ts` | `Todo`, `TodoChange` (served by `todos` AND `subscriptions`), `todosChannel` |
+| `apps/todos/src/todos/todos.types.ts` | `Todo`, `TodoInput`, `TodoUpdateInput` |
 | `apps/todos/src/todos/todos.controller.ts` | the resolvers (thin) |
-| `apps/todos/src/todos/todos.service.ts` | form check, owner scope, audit, publish |
-| `apps/subscriptions/src/subscriptions/todos.subscription.ts` | `todoChanged`: the channel from the verified user |
+| `apps/todos/src/todos/todos.service.ts` | form check, owner scope, audit, tell (`LiveChanges`: `Todo`) |
 | `apps/todos/src/todos/todos.records.ts` | `TodoRecord` (generated type + `userId`, `remindedOn`) |
 | `apps/todos/src/todos/todos.jobs.ts`, `todos.jobs.responder.ts` | the daily reminder; its NATS responder |
 | `packages/server/src/auth/permissions/user.ts`, `audit.ts` | who may call it; what each mutation records |
@@ -95,7 +96,8 @@ up to 4000; priority `LOW | NORMAL | HIGH` (default `NORMAL`); `dueDate`
 | `packages/shared/src/i18n/{messages,notifications}.ts` | `thing.todo`, `notification.TODOS_DUE.*`, the type `TODOS_DUE` |
 | `packages/shared/src/notify/index.ts` | category `TODOS` |
 | `apps/frontend/src/app/core/providers/todos/` | the `.graphql` documents |
-| `apps/frontend/src/app/todos/` | lazy module, page, store (actions, reducer, effects, state) |
+| `apps/frontend/src/app/todos/` | lazy module, page, store (actions, reducer, effects, state); the page reads with `watchAll` |
+| `apps/frontend/src/app/core/providers/api/live-cache.ts` | `LIVE_FIELDS.Todo` |
 | `apps/frontend/src/app/core/i18n/dict/todos.ts` | the page's texts |
 | `apps/frontend/src/app/core/navigation/pages.ts` | `PATHS.todos = '/'`, the sidebar entry |
 | `apps/mcp/lambforge.yaml` | tools `ListTodos`, `CreateTodo`, `UpdateTodo`, `SetTodoDone` |
@@ -113,8 +115,8 @@ npx nx test shared                 # todos.spec (rules), forms.spec (the todo fo
 npx nx test @starter/server        # audit.spec, permissions.spec
 npm run e2e:api                    # todos.e2e-spec: CRUD through the form, ownership, the daily job
                                    #   (needs E2E_NATS_URI - skipped otherwise);
-                                   # subscriptions.e2e-spec: a change reaches the other devices only
-npx nx e2e frontend -- todos.spec.ts
+                                   # subscriptions.e2e-spec: "Todo <id> changed" reaches the owner only
+npx nx e2e frontend -- todos.spec.ts   # "another device": state.changed('Todo', ...) and the page reads again
 ```
 
 By hand: `npm start`, open http://localhost:1234, sign in, add a todo, open
@@ -126,7 +128,7 @@ the same page in a second window and tick it off in the first.
 |---|---|
 | `Sign in required` | the caller is a GUEST: token / gateway (`platform-auth.md`) |
 | `The todo was not found` | the todo belongs to another account, or is already deleted |
-| A change does not reach the other window | `[todos] change not published` in the API log; the socket (`subscriptions.md`) |
+| A change does not reach the other window | `[changes] not published` in the API log; a `changed` frame in the WS tab; the socket (`subscriptions.md`) |
 | No reminder | `remind` off, no `dueDate`, not due within `REMINDER_DAYS`, already reminded today (`remindedOn`), or the scheduler did not run / got no answer (`[scheduler]` log: `no responders` = the `todos` pod is down or on another NATS) |
 | The page accepts what the API refuses | the page did not validate with the SERVED form (`dynamic-forms.md`) |
 
@@ -142,8 +144,8 @@ The domain touches these places; keep the shape, change the names:
    `TARGETS` in `scripts/deploy-lambdas.mjs`, `subgraphs` of
    `apps/gateway/lambforge.yaml`, the CI pick lines; its collection in
    `COLLECTIONS` (`packages/server/src/database/database.tokens.ts`); the
-   live types in `packages/server/src/live/` and the subscription in
-   `apps/subscriptions`.
+   kind it tells (`LiveChanges.tell`, `kind: 'Todo'`) and its line in
+   `LIVE_FIELDS` (`core/providers/api/live-cache.ts`).
 2. **Access**: the fields in `packages/server/src/auth/permissions/user.ts`,
    every mutation in `auth/permissions/audit.ts` (`audit.spec.ts` fails
    otherwise), the codes in `packages/shared/src/activity`.
@@ -162,6 +164,7 @@ The domain touches these places; keep the shape, change the names:
    `core/i18n/i18n.ts`), the manifest shortcut (`src/manifest.webmanifest`).
 8. **Assistant**: the todo operations in `apps/mcp/lambforge.yaml`.
 9. **Tests**: `apps/api/e2e/todos.e2e-spec.ts` (+ `support/scenario.ts`),
-   `apps/frontend/e2e/todos.spec.ts`, `e2e/support/mocks/todos.ts`.
+   `apps/frontend/e2e/todos.spec.ts`, `e2e/support/mocks/todos.ts` (its
+   mutations call `state.changed('Todo', ...)`).
 10. `npm run introspect`, `npm run build:shared`, `npm run verify`,
     `npm run e2e:frontend`. Steps in detail: skill `add-feature`.

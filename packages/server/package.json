@@ -2,7 +2,7 @@
   "name": "@starter/server",
   "version": "0.0.1",
   "private": true,
-  "description": "Everything the API apps stand on, a folder per layer (base, database, auth, audit, notifier, live). TypeScript, bundled by each app (no build of its own).",
+  "description": "Everything the API apps stand on, a folder per layer (base, database, auth, changes, audit, notifier). TypeScript, bundled by each app (no build of its own).",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "source": "./src/index.ts",

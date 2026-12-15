@@ -4,7 +4,7 @@ import { connectSocket, settle } from './support/subscription-client';
 import { startTokenIssuer, TokenIssuer } from './support/token-issuer';
 
 const RECEIVED = 'subscription { notificationReceived { type subject read } }';
-const CHANGED = 'subscription { todoChanged { deleted todo { title done } } }';
+const CHANGED = 'subscription { changed { kind action ids } }';
 
 /**
  * Live notifications end to end, with REAL signed tokens
@@ -24,7 +24,7 @@ describe('subscriptions', () => {
     });
     afterAll(() => api?.stop());
 
-    it("a todo change reaches the person's other devices - and nobody else", async () => {
+    it('"this todo changed, by id" reaches the person\'s devices - and nobody else', async () => {
       const as = people(api, issuer);
       const [ada, bob] = [uid('ada'), uid('bob')];
       const socketOf = async (who: string) =>
@@ -39,19 +39,23 @@ describe('subscriptions', () => {
         CREATE_TODO,
         { input: { title: 'Renew the domain' } },
       );
-      expect(await forAda.next()).toEqual({
-        data: {
-          todoChanged: {
-            deleted: false,
-            todo: { title: 'Renew the domain', done: false },
-          },
-        },
-      });
       await as(ada)(SET_DONE, { id: createTodo.id, done: true });
-      expect((await forAda.next()).data).toMatchObject({
-        todoChanged: { todo: { done: true } },
-      });
       await settle(300);
+      // only kinds and ids - never the todo itself; the audit's line too
+      const changes = forAda.received.map((r) => r.data?.changed);
+      expect(changes).toContainEqual({
+        kind: 'Todo',
+        action: 'CREATED',
+        ids: [createTodo.id],
+      });
+      expect(changes).toContainEqual({
+        kind: 'Todo',
+        action: 'UPDATED',
+        ids: [createTodo.id],
+      });
+      expect(changes).toContainEqual(
+        expect.objectContaining({ kind: 'Activity', action: 'CREATED' }),
+      );
       expect(forBob.received).toEqual([]);
       adaPhone.close();
       bobPhone.close();

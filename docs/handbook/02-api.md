@@ -15,10 +15,10 @@ packages/server/src/          @starter/server - the layers, lowest first:
   base/                       ENVIRONMENT (constants.ts: everything read from process.env, today(), now()), context.ts (GraphqlContext, IUserType), errors.ts (refusal / notFound / refuse)
   database/                   connection + the document store
   auth/                       who is calling + permission maps + the audit map + the socket's auth
-  audit/                      AuditLog - the activity trail
+  changes/                    LiveChanges - "this changed, by id" (Change, changesChannel, ChangesModule)
+  audit/                      AuditLog - the activity trail (tells Activity CREATED)
   notifier/                   Notifier + NotificationDispatcher - the outbox; the Notification type
-  live/                       the live events two apps serve (todos.ts: Todo, TodoChange, todosChannel)
-apps/api/                     LOCAL ONLY, never deployed: src/app.module.ts imports every app's module; e2e/ (Jest against the built bundles)
+apps/api/                     LOCAL ONLY, never deployed: src/app.module.ts imports every app's module (+ /altair, /voyager in development); e2e/ (Jest against the built bundles)
 ```
 
 ## Bootstrap and flags
@@ -42,7 +42,7 @@ only the layers it uses (one that notifies needs `NotifierModule.forRoot`).
 ## Layers
 
 Lowest first (`layers` in `packages/server/eslint.config.mjs`): base ->
-database -> auth -> audit -> notifier -> live, then the apps. A file never
+database -> auth -> changes -> audit -> notifier, then the apps. A file never
 imports a higher layer; apps never import each other. What two apps need
 goes in a layer (only that: an app's own code stays in the app); data of
 another app is read through `Stores` by collection name
@@ -55,13 +55,17 @@ from outside only `@starter/server` and `@starter/shared`.
 |---|---|
 | `<d>.types.ts` | graphql-js types - the schema (with descriptions); a type two apps serve lives in `packages/server` instead |
 | `<d>.controller.ts` | resolvers: thin, return the service's Observable |
-| `<d>.service.ts` | the logic: form check, owner scope, audit, publish, notify |
+| `<d>.service.ts` | the logic: form check, owner scope, audit, tell (`LiveChanges`), notify |
 | `<d>.records.ts` | the stored record (generated type + server fields) |
 | `<d>.jobs.ts`, `<d>.jobs.responder.ts` | what the daily job does for this app, and its NATS responder |
 | `<d>.module.ts`, `index.ts` | wiring; the entry point exports the module |
 
 Subscriptions are not in the domain: they live in `apps/subscriptions`
-(`todos.subscription.ts`: the channel from the verified user).
+(`changes.subscription.ts`: the channel from the verified user). A domain
+only TELLS who sees what it changed - kind and ids, never the data:
+`this.changes.tell([user.id], { kind: 'Todo', action, ids: [todo.id] })`;
+the browsers read it again through their own queries
+(`docs/features/subscriptions.md`).
 
 A service method's shape (`apps/todos/src/todos/todos.service.ts`):
 
@@ -70,7 +74,7 @@ create(user: IUserType, input: ITodoInput): Observable<ITodo> {
   return this.check(user, values).pipe(              // validateForm(TODO_FORM, ...)
     switchMap(() => this.todos.insert({ id: randomUUID(), userId: user.id, ... })),
     this.audit.after(user, (t) => ({ action: 'TODO_CREATED', subject: t.title })),
-    switchMap((todo) => this.publish(user, todo)),   // todos.<userId>
+    switchMap((todo) => this.publish(user, todo, 'CREATED')), // changed { kind: 'Todo', ids }
   );
 }
 ```

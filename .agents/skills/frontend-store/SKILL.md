@@ -1,6 +1,6 @@
 ---
 name: frontend-store
-description: The client store pattern on @rxdi/redux-store 7 - state, ts-action creators + the feature's action union, immer reducers, TYPED effects (ofType narrows, createEffect<State>(), dispatch false) that are the store's thunks, createStore + createEpicRegistry, shallow select, app.live / app.user$ / app.withContext. USE BEFORE adding or changing an action, reducer, effect or selector under apps/frontend/src/app/*/store, or when "the UI does not update", "an effect never runs", "an action is handled twice", "infinite loop", or an effect does not type-check.
+description: The client store pattern on @rxdi/redux-store 7 - state, ts-action creators + the feature's action union, immer reducers, TYPED effects (ofType narrows, createEffect<State>(), dispatch false) that are the store's thunks, createStore + createEpicRegistry, shallow select, app.user$ + api.watch* (live by the cache) / app.withContext, route guards instead of waiting for the token. USE BEFORE adding or changing an action, reducer, effect or selector under apps/frontend/src/app/*/store, or when "the UI does not update", "an effect never runs", "an action is handled twice", "infinite loop", or an effect does not type-check.
 ---
 
 # Frontend store
@@ -59,9 +59,11 @@ All from `@rxdi/redux-store`: `AnyAction`, `ofType`, `createEffect`.
 ## Effects are the thunks - the patterns (all in the repo)
 
 ```ts
-// load on enter, again on a live change of that category / a reconnect (todos$)
-action$.pipe(ofType(enterTodos), switchMap(() => this.app.live('TODOS')),
-  switchMap(() => this.api.readAll('todos', [
+// load on enter, kept open: a live `changed` (another device) or a catch-up
+// makes the cache read it again and this emits again (todos$). No wait for
+// the token here: the route's SignedInGuard opened the page once it was ready.
+action$.pipe(ofType(enterTodos), switchMap(() => this.app.user$),
+  switchMap(() => this.api.watchAll('todos', [
       { query: 'todos.query.graphql', variables: {} },
       { query: 'form.query.graphql', variables: { name: 'todo' } }]).pipe(
     map(({ todos, form }) => todosLoaded({ todos: todos ?? [], form: form ?? null })),
@@ -88,17 +90,14 @@ withLatestFrom(state$), mergeMap(([{ payload: id }, s]) =>
     ? timer(ARMED_MS).pipe(map(() => disarm()))       // first click: the reducer armed it
     : this.api.write('delete-todo.mutation.graphql', { id }).pipe(...))
 
-// a live subscription, restarted per signed-in person (todoChanged$)
-action$.pipe(ofType(enterTodos), switchMap(() => this.app.user$),
-  map((u) => u.userId), distinctUntilChanged(),
-  switchMap(() => this.api.listen('todo-changed.subscription.graphql').pipe(
-    map(({ todoChanged: change }) => todoChanged(change)), catchError(() => EMPTY))))
+// no listener of its own: a change elsewhere comes through the cache
+// (`changed` -> api.forget -> the watch above emits). A new EVENT (not data)
+// is listened to once, in AppEffects (skill `subscriptions`).
 ```
 
 - **Several actions from one effect:** emit them in order from one stream -
   `profile-effects.ts` `load$` sends `settingsLoaded(...)` and then the
-  `deviceChecked(...)` of this browser; or chain effects through a result
-  action (`disabled$` reloads on `pushDisabled`).
+  `deviceChecked(...)` of this browser - every time its `watch` emits.
 - **Flattening on purpose:** `switchMap` latest only (loads, search),
   `exhaustMap` ignore while busy (save, send), `concatMap` in order
   (`profile` `toggle$`: a fast second click must not overtake), `mergeMap`
@@ -109,8 +108,9 @@ action$.pipe(ofType(enterTodos), switchMap(() => this.app.user$),
 ## Reducers and selectors
 
 - Pure: no requests, timers, `Date`, DOM ("today" is read in the component).
-- Apply a live event idempotently: the device's own change comes back on the
-  socket too (`todoChanged` upserts / removes by id).
+- Apply this device's own answers idempotently (`todoChanged` upserts /
+  removes by id): the `watch` of the list emits the same thing again after
+  the live `changed` event.
 - An action that changes nothing returns the SAME object (`setTab`,
   `disarm`): no emission, no re-render.
 - `select(project)` is shallow: build the model from state fields, never new
@@ -122,10 +122,15 @@ action$.pipe(ofType(enterTodos), switchMap(() => this.app.user$),
 
 - `app.user$` - the signed-in `UserContext` (`userId`, `name`, `email`,
   `emailVerified`, `isAdmin`); emits again only when the person changes.
-- `app.live(...categories)` - `user$`, plus a re-emit when a live notification
-  of those categories (`NOTIFICATION_CATEGORIES`: `TODOS`, `ANNOUNCEMENTS`,
-  `SYSTEM`) arrives or the socket came back (several -> one, `auditTime`).
-  Load a list page with it; not a page whose load would reset an open form.
+- Load a page on its `enterX` with `app.user$` + `api.watch*` (live by the
+  cache: skill `subscriptions`). `api.watch*` never completes - combine
+  with `combineLatest`, never `forkJoin`. `read*` is one-shot, for what does
+  not change under the page (a form definition).
+- Effects never wait for the token themselves: a page that needs a person
+  has a guard on its route (`SignedInGuard`, `AdminGuard` in
+  `core/navigation/guards.ts`), which opens it only once the app knows who
+  is here. An effect asking on `enterX` of an unguarded page asks as a
+  GUEST on a direct visit / reload ("Sign in required").
 - `app.lang$`; `app.withContext(model$)` in `State` adds `lang` + `context`.
 
 ## Pitfalls

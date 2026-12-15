@@ -26,6 +26,8 @@ test('a guest gets the sign-in card, in Bulgarian or English', async ({
   await installGraphQLMock(page, state);
   await page.goto('/');
 
+  // the guard of `/` sends a guest to the sign-in page
+  await expect(page).toHaveURL(/\/sign-in\?next=%2F$/);
   await expect(page.getByTestId('sign-in')).toBeVisible();
   await expect(page.getByTestId('nav')).toHaveCount(0);
   await page.getByTestId('lang-en').click();
@@ -41,6 +43,33 @@ test('a guest gets the sign-in card, in Bulgarian or English', async ({
   // a guest opens no subscription
   expect(state.subscriptions).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('a page that needs a person sends a guest to sign in, and back after', async ({
+  page,
+}) => {
+  const state = makeMockState({ me: GUEST });
+  await installGraphQLMock(page, state);
+  // SignedInGuard: nothing of the page is asked as a guest
+  await page.goto('/profile?tab=push');
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fprofile%3Ftab%3Dpush$/);
+  await expect(page.getByTestId('sign-in')).toBeVisible();
+  expect(state.operations).not.toContain('NotificationSettings');
+  // the admin's page too (AdminGuard)
+  await page.goto('/admin');
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fadmin$/);
+});
+
+test('the sign-in page sends a signed-in person on to `next` - an in-app path only', async ({
+  page,
+}) => {
+  await installGraphQLMock(page, makeMockState());
+  await page.goto('/sign-in?next=%2Fprofile');
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByTestId('viewer')).toBeVisible();
+  // another site is never a `next`: home instead
+  await page.goto('/sign-in?next=%2F%2Fevil.example');
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('the navigation follows the role: the admin panel for platform admins only', async ({

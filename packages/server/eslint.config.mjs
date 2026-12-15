@@ -9,8 +9,8 @@ export default project({
     { name: 'base', paths: ['base'] },
     { name: 'database', paths: ['database'] },
     { name: 'auth', paths: ['auth'] },
+    { name: 'changes', paths: ['changes'] },
     { name: 'audit', paths: ['audit'] },
     { name: 'notifier', paths: ['notifier'] },
-    { name: 'live', paths: ['live'] },
   ],
 });

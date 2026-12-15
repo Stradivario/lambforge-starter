@@ -3,7 +3,6 @@ import { AnyAction, createEffect, ofType } from '@rxdi/redux-store';
 import { EMPTY, Observable, of, timer } from 'rxjs';
 import {
   catchError,
-  distinctUntilChanged,
   exhaustMap,
   map,
   mergeMap,
@@ -48,16 +47,17 @@ export class TodosEffects {
   private app!: AppStore;
 
   /**
-   * The list and the form in ONE request - when the page opens, and again
-   * when a TODOS notification arrives or the socket was away (`app.live`).
+   * The list and the form in ONE request, kept open (`watchAll`): a change
+   * on another device arrives as "Todo <id> changed" (`changed`), the cache
+   * forgets it and this emits the list read again - no effect of its own.
    */
   todos$ = createEffect()((action$) =>
     action$.pipe(
       ofType(enterTodos),
-      switchMap(() => this.app.live('TODOS')),
+      switchMap(() => this.app.user$),
       switchMap(() =>
         this.api
-          .readAll('todos', [
+          .watchAll('todos', [
             { query: 'todos.query.graphql', variables: {} },
             { query: 'form.query.graphql', variables: { name: 'todo' } },
           ])
@@ -67,26 +67,6 @@ export class TodosEffects {
             ),
             catchError((e) => of(failed({ message: messageOf(e) }))),
           ),
-      ),
-    ),
-  );
-
-  /**
-   * Live: a change made on ANOTHER device of the same person. One socket
-   * per signed-in person; a lost stream is not the end (the app store
-   * reconnects the socket, and `live` reloads the list after a loss).
-   */
-  todoChanged$ = createEffect()((action$) =>
-    action$.pipe(
-      ofType(enterTodos),
-      switchMap(() => this.app.user$),
-      map((user) => user.userId),
-      distinctUntilChanged(),
-      switchMap(() =>
-        this.api.listen('todo-changed.subscription.graphql').pipe(
-          map(({ todoChanged: change }) => todoChanged(change)),
-          catchError(() => EMPTY),
-        ),
       ),
     ),
   );

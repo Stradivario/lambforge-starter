@@ -26,8 +26,6 @@ export const USER: RolePermissions = {
   updateTodo: mutation,
   setTodoDone: mutation,
   deleteTodo: mutation,
-  // each socket gets only its own user's channel
-  todoChanged: subscription,
   // --- notifications ---
   notifications: query,
   markNotificationRead: mutation,
@@ -39,4 +37,6 @@ export const USER: RolePermissions = {
   sendTestNotification: mutation,
   // each socket gets only its own user's channel
   notificationReceived: subscription,
+  // "this changed, by id": each socket only its own user's channel
+  changed: subscription,
 };

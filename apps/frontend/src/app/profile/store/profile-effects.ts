@@ -61,7 +61,10 @@ export class ProfileEffects {
     action$.pipe(
       ofType(enterProfile),
       switchMap(() =>
-        this.api.read('notification-settings.query.graphql').pipe(
+        // kept open (`watch`): a device added or removed reads it again.
+        // No wait for the token here: the route's SignedInGuard opens the
+        // page only once the person is known.
+        this.api.watch('notification-settings.query.graphql').pipe(
           switchMap(({ notificationSettings }) =>
             pushState(notificationSettings.pushPublicKey).pipe(
               map(deviceChecked),
@@ -84,7 +87,8 @@ export class ProfileEffects {
     action$.pipe(
       ofType(enterProfile),
       switchMap(() =>
-        this.api.read('activity.query.graphql', { limit: 20 }).pipe(
+        // every audit entry tells "Activity created": the list reads again
+        this.api.watch('activity.query.graphql', { limit: 20 }).pipe(
           map(({ activity }) => activityLoaded(activity)),
           catchError(fail),
         ),
@@ -160,21 +164,6 @@ export class ProfileEffects {
               : of(null),
           ),
           map(pushDisabled),
-          catchError(fail),
-        ),
-      ),
-    ),
-  );
-
-  /** A device was turned off elsewhere: reload, so the list is true. */
-  disabled$ = createEffect()((action$) =>
-    action$.pipe(
-      ofType(pushDisabled),
-      switchMap(() =>
-        this.api.read('notification-settings.query.graphql').pipe(
-          map(({ notificationSettings }) =>
-            settingsLoaded(notificationSettings),
-          ),
           catchError(fail),
         ),
       ),

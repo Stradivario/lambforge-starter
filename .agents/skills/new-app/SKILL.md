@@ -10,11 +10,8 @@ description: Turn this starter into a real application - right after cloning (re
 ```bash
 git clone <starter> my-app && cd my-app
 node tools/setup/rename.mjs my-app "My App"   # scope @my-app/*, display name, db name (--dry-run first)
-npm install                                   # regenerates the lockfile
-cp apps/api/.env.example apps/api/.env
-npm run infra                                 # NATS on :4222 (docker) - or PUBSUB=memory in .env
-npm run build:shared
-npm start                                     # api :9000 (every app's module, /altair) + web :1234
+npm run setup                                 # npm install (regenerates the lockfile), apps/api/.env (PUBSUB=memory), build:shared
+npm start                                     # api :9000 (every app's module, /altair, /voyager) + web :1234
 npm run verify && npm run e2e:frontend        # green before changing anything
 ```
 
@@ -57,9 +54,9 @@ app, or delete it once your app exists - and with it its wiring:
 the pick lines in `.github/workflows/lambforge-deploy.yml`.
 
 **Layers** (`packages/server/src`)
-- `live/todos.ts` (`Todo` / `TodoChange` types, `todosChannel` - both
-  `apps/todos` and `apps/subscriptions` serve them) + its export in
-  `live/index.ts`.
+- Nothing todo-specific in `changes/`: the kind is a string the service
+  tells (`kind: 'Todo'` in `todos.service.ts`) and the frontend's
+  `LIVE_FIELDS.Todo` (`core/providers/api/live-cache.ts`).
 - `base/constants.ts` (`REMINDER_DAYS`), `database/database.tokens.ts`
   (`'todos'` in `COLLECTIONS`), `database/mongo-stores.ts` (`INDEXES`),
   `database/memory-stores.spec.ts`.
@@ -99,7 +96,8 @@ the pick lines in `.github/workflows/lambforge-deploy.yml`.
 
 **Browser e2e** - `e2e/todos.spec.ts`, `e2e/support/mocks/todos.ts` (+ its
 spread in `support/graphql-mock.ts`), `todo()` in `mocks/factories.ts`,
-`todos` in `mocks/state.ts`, `e2e-live/admin.spec.ts` (creates a todo).
+`todos` in `mocks/state.ts` (the mock's mutations call
+`state.changed('Todo', ...)`), `e2e-live/admin.spec.ts` (creates a todo).
 
 **MCP** - `ListTodos`, `CreateTodo`, `UpdateTodo`, `SetTodoDone` in
 `apps/mcp/lambforge.yaml`.

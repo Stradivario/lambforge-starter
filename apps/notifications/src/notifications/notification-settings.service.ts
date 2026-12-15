@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@gapi/core';
 import type { IUserType } from '@starter/server';
-import { now } from '@starter/server';
+import { LiveChanges, now } from '@starter/server';
 import { refusal } from '@starter/server';
 import { Stores } from '@starter/server';
 import {
@@ -46,7 +46,25 @@ export class NotificationSettingsService {
     @Inject(Stores) private stores: Stores,
     private dispatcher: NotificationDispatcher,
     private notifier: Notifier,
+    private changes: LiveChanges,
   ) {}
+
+  /**
+   * The settings changed (a preference, a device added or removed): every
+   * device of the person reads them again (`NotificationSettings`, by the
+   * person's id - the settings have no id of their own).
+   */
+  private changed<T>(user: IUserType) {
+    return switchMap((saved: T) =>
+      this.changes
+        .tell([user.id], {
+          kind: 'NotificationSettings',
+          action: 'UPDATED',
+          ids: [user.id],
+        })
+        .pipe(map(() => saved)),
+    );
+  }
 
   private get preferences() {
     return this.stores.collection<PreferencesRecord>(
@@ -91,6 +109,7 @@ export class NotificationSettingsService {
             }),
       ),
       switchMap(() => this.get(user)),
+      this.changed(user),
     );
   }
 
@@ -126,6 +145,7 @@ export class NotificationSettingsService {
       ),
       switchMap(() => this.devices.insert(row)),
       map(device),
+      this.changed(user),
     );
   }
 
@@ -136,9 +156,10 @@ export class NotificationSettingsService {
   ): Observable<boolean> {
     const id = ref.id || (ref.endpoint ? deviceId(ref.endpoint) : '');
     if (!id) return of(false);
-    return this.devices
-      .remove({ id, userId: user.id })
-      .pipe(map((removed) => removed > 0));
+    return this.devices.remove({ id, userId: user.id }).pipe(
+      map((removed) => removed > 0),
+      this.changed(user),
+    );
   }
 
   /** The whole pipeline, to oneself: the bell, and push to every device. */

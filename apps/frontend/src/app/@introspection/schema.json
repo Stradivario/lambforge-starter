@@ -3036,6 +3036,22 @@
           "description": "Subscription type for all subscriptions via pub sub",
           "fields": [
             {
+              "name": "changed",
+              "description": "Something the signed-in person sees changed (kind, action, ids) - read it again",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "OBJECT",
+                  "name": "Change",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
               "name": "notificationReceived",
               "description": "Every new notification of the signed-in user, the moment it happens",
               "args": [],
@@ -3050,22 +3066,6 @@
               },
               "isDeprecated": false,
               "deprecationReason": null
-            },
-            {
-              "name": "todoChanged",
-              "description": "A change of the signed-in person's todos, on any device",
-              "args": [],
-              "type": {
-                "kind": "NON_NULL",
-                "name": null,
-                "ofType": {
-                  "kind": "OBJECT",
-                  "name": "TodoChange",
-                  "ofType": null
-                }
-              },
-              "isDeprecated": false,
-              "deprecationReason": null
             }
           ],
           "inputFields": null,
@@ -3075,19 +3075,19 @@
         },
         {
           "kind": "OBJECT",
-          "name": "TodoChange",
-          "description": "A todo of the person changed - on any of their devices",
+          "name": "Change",
+          "description": "Something the signed-in person sees changed: read it again by id",
           "fields": [
             {
-              "name": "todo",
-              "description": null,
+              "name": "kind",
+              "description": "The GraphQL type that changed (`__typename`)",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
                 "name": null,
                 "ofType": {
-                  "kind": "OBJECT",
-                  "name": "Todo",
+                  "kind": "SCALAR",
+                  "name": "String",
                   "ofType": null
                 }
               },
@@ -3095,16 +3095,40 @@
               "deprecationReason": null
             },
             {
-              "name": "deleted",
-              "description": "It was deleted (`todo` is its last state)",
+              "name": "action",
+              "description": "CREATED, UPDATED or DELETED",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
                 "name": null,
                 "ofType": {
                   "kind": "SCALAR",
-                  "name": "Boolean",
+                  "name": "String",
                   "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "ids",
+              "description": "The ids of what changed",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "LIST",
+                  "name": null,
+                  "ofType": {
+                    "kind": "NON_NULL",
+                    "name": null,
+                    "ofType": {
+                      "kind": "SCALAR",
+                      "name": "String",
+                      "ofType": null
+                    }
+                  }
                 }
               },
               "isDeprecated": false,

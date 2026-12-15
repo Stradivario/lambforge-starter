@@ -1,4 +1,5 @@
 import { CoreModule, HealthModule, Module } from '@gapi/core';
+import { VoyagerModule } from '@gapi/voyager';
 import { AltairModule } from '@rxdi/altair';
 import { NatsClientService, NatsModule } from '@rxdi/nats';
 import { AccountModule, FormsModule } from '@starter/account';
@@ -43,6 +44,10 @@ import { LambforgeConfig } from './config';
     }),
     // GraphQL playground at /altair - development only.
     ...(isDevelopment() ? [AltairModule.forRoot()] : []),
+    // The schema as a graph at /voyager - development only.
+    ...(isDevelopment()
+      ? [VoyagerModule.forRoot({ path: '/voyager', endpointUrl: '/graphql' })]
+      : []),
     // Lambforge health checks: readiness = the database answers.
     HealthModule.forRoot([
       {
