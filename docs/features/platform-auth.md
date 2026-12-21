@@ -128,3 +128,7 @@ rejected token`.
 
 No sign-up or password-reset screen (accounts are created in Firebase /
 the Lambforge console); roles are global.
+
+## Tenants (Lambforge Auth, 2026-12-21)
+
+The token check accepts only people of `FIREBASE_TENANT_ID` when it is set, and only people without a tenant when it is not (`tenantAllowed` in `firebase-token.ts`). Lambforge Auth (Lambforge plan 88) gives an app its own users as a tenant of the accounts project; tokens of another app's tenant are refused.

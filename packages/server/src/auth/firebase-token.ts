@@ -21,6 +21,22 @@ export interface FirebaseIdentity {
   picture?: string;
 }
 
+/**
+ * Lambforge Auth (Lambforge plan 88): the people of an app can live in a
+ * TENANT of the Firebase project. Their ID tokens have the same iss / aud
+ * as the project's own accounts; only `firebase.tenant` tells them apart.
+ * FIREBASE_TENANT_ID set = only that tenant's people; unset = only people
+ * without a tenant (every other app's tenant is refused).
+ */
+export const tenantAllowed = (
+  firebase: unknown,
+  expected: string | undefined = AUTH_CONFIG.FIREBASE_TENANT_ID,
+): boolean => {
+  const tenant = (firebase as { tenant?: unknown } | null | undefined)?.tenant;
+  const actual = typeof tenant === 'string' && tenant ? tenant : undefined;
+  return actual === (expected || undefined);
+};
+
 export function verifyFirebaseIdToken(
   token: string,
 ): Observable<FirebaseIdentity> {
@@ -33,6 +49,9 @@ export function verifyFirebaseIdToken(
   ).pipe(
     map(({ payload }) => {
       if (!payload.sub) throw new Error('Firebase token without subject');
+      if (!tenantAllowed(payload['firebase'])) {
+        throw new Error('Firebase token of another tenant');
+      }
       return {
         uid: payload.sub,
         email: payload['email'] as string | undefined,

@@ -9,6 +9,8 @@
  * your own.
  */
 export const AUTH_CONFIG = {
+  /** Lambforge Auth: the tenant whose people this app accepts (unset = none). */
+  FIREBASE_TENANT_ID: process.env.FIREBASE_TENANT_ID?.trim() || undefined,
   /** Firebase project whose ID tokens we accept (`aud` / `iss`). */
   FIREBASE_PROJECT_ID:
     process.env.FIREBASE_PROJECT_ID ?? 'graphql-server-2ea53',

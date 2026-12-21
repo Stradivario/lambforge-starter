@@ -45,6 +45,19 @@ export type ForwardedHeaders = {
 /** Default: the Lambforge platform's accounts project (see packages/server/src/auth/auth.config.ts). */
 const DEFAULT_PROJECT_ID =
   process.env.FIREBASE_PROJECT_ID ?? 'graphql-server-2ea53';
+/** Lambforge Auth (Lambforge plan 88): the tenant whose people this app
+    accepts; unset = only people without a tenant. */
+const TENANT_ID = process.env.FIREBASE_TENANT_ID?.trim() || undefined;
+
+/** A token's `firebase.tenant` matches this app's tenant (or both none). */
+export const tenantAllowed = (
+  firebase: unknown,
+  expected: string | undefined = TENANT_ID,
+): boolean => {
+  const tenant = (firebase as { tenant?: unknown } | null | undefined)?.tenant;
+  const actual = typeof tenant === 'string' && tenant ? tenant : undefined;
+  return actual === (expected || undefined);
+};
 
 /* Module scope: built once per pod, keys cached by jose. */
 const JWKS = createRemoteJWKSet(
@@ -112,7 +125,7 @@ export function verifyToken(
     }),
   ).pipe(
     map(({ payload }) =>
-      payload.sub
+      payload.sub && tenantAllowed(payload['firebase'])
         ? {
             user_id: payload.sub,
             email: payload['email'],
